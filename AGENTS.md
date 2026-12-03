@@ -26,6 +26,7 @@ wails3 build GOOS=windows    # bin/unfurl.exe，CGO=0
 - 平台只有 darwin/windows：不加回 linux/ios/android 的 include 或 build 目录，也不加回 Docker。
 - 改产品名、版本、Bundle ID 改 `build/config.yml`，再跑 `wails3 task common:update:build-assets`；不要手改 plist。
 - 图标源是 `build/appicon.png`（矢量源 `build/appicon.svg`）；`build/appicon.icon` 会覆盖它，不要恢复。
+- 前端代码改完必须跑 `cd frontend && pnpm format`，提交前再确认一次（Biome，配置在 `frontend/biome.json`；linter 关闭，只做格式化）。
 - 前端组件用 `pnpm dlx shadcn@latest add <component>`；颜色只走 CSS 变量（`src/index.css`），不写死。
 - bindings 在 `frontend/bindings/local/unfurl`，不手改；改 module 名要同步前端里的 import。
 - 验证显示名用 `open bin/unfurl.app` + `lsappinfo find bundleID=local.unfurl`；直接跑 `Contents/MacOS` 里的可执行文件显示的是进程名。
