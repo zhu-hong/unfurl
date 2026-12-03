@@ -1,4 +1,5 @@
 import { Link, useRouterState } from '@tanstack/react-router'
+import clsx from 'clsx'
 import { Settings } from 'lucide-react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import appIcon from '@/assets/app-icon-small.svg'
@@ -31,8 +32,13 @@ export function AppSidebar({ onOpenSettings, onResizeStart }: AppSidebarProps) {
 
 	return (
 		<Sidebar collapsible="offcanvas">
-			<SidebarHeader className={isMac ? 'pt-10' : 'p-0'}>
-				<div className="flex h-[52px] items-center gap-2 px-2 [--wails-draggable:drag]">
+			<SidebarHeader className={isMac ? 'pt-[48px]' : 'pt-4'}>
+				<div
+					className={clsx(
+						'flex items-center gap-2 [--wails-draggable:drag]',
+						isMac ? 'pl-[12px]' : 'pl-2',
+					)}
+				>
 					<img
 						src={appIcon}
 						alt=""
