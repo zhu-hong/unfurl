@@ -1,0 +1,38 @@
+# Unfurl
+
+Wails v3 + Go，React 19 + TS + Vite + Tailwind v4 + shadcn/ui（Base UI）。只做 macOS 和 Windows。
+
+## 名称
+
+- 显示名 `Unfurl`（CFBundleName），包 `unfurl.app`，可执行文件 `unfurl`
+- module `local/unfurl`，Bundle ID `local.unfurl`
+- 不加 `CFBundleDisplayName`，无效，已删
+
+## 环境
+
+- 前端用 pnpm，没有 npm
+- 网络超时加代理：`http_proxy=http://127.0.0.1:7890 https_proxy=http://127.0.0.1:7890`
+
+## 命令
+
+```sh
+wails3 dev                   # bin/unfurl.dev.app，端口 9245
+wails3 package               # bin/unfurl.app
+wails3 build GOOS=windows    # bin/unfurl.exe，CGO=0
+```
+
+## 约束
+
+- 平台只有 darwin/windows：不加回 linux/ios/android 的 include 或 build 目录，也不加回 Docker。
+- 改产品名、版本、Bundle ID 改 `build/config.yml`，再跑 `wails3 task common:update:build-assets`；不要手改 plist。
+- 图标源是 `build/appicon.png`（矢量源 `build/appicon.svg`）；`build/appicon.icon` 会覆盖它，不要恢复。
+- 前端组件用 `pnpm dlx shadcn@latest add <component>`；颜色只走 CSS 变量（`src/index.css`），不写死。
+- bindings 在 `frontend/bindings/local/unfurl`，不手改；改 module 名要同步前端里的 import。
+- 验证显示名用 `open bin/unfurl.app` + `lsappinfo find bundleID=local.unfurl`；直接跑 `Contents/MacOS` 里的可执行文件显示的是进程名。
+- Dock 显示旧名是 LaunchServices 缓存：`lsregister -u <旧路径>`，必要时 `killall Dock`。
+- 项目级 skill 在 `.dsh/skills/shadcn`，只对本仓库生效；需要项目状态时手动跑 `shadcn info --json`。
+
+## 更新
+
+- 前端 `pnpm update --latest`，Go `go get -u ./... && go mod tidy`，改完跑 package 和 windows build。
+- `@wailsio/runtime` 跟 Wails 版本对齐。
