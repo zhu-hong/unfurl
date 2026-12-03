@@ -1,17 +1,14 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { ThemeToggle } from '@/components/theme-toggle'
-import { Button } from '@/components/ui/button'
+
+export const Route = createFileRoute('/')({ component: Home })
 
 function Home() {
 	return (
-		<main className="relative flex min-h-screen flex-col items-center justify-center gap-4 bg-background text-foreground">
-			<div className="absolute top-4 right-4">
-				<ThemeToggle />
-			</div>
+		<div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
 			<h1 className="text-2xl font-semibold tracking-tight">Unfurl</h1>
-			<Button>骨架就位</Button>
-		</main>
+			<p className="max-w-sm text-sm text-muted-foreground">
+				从左侧选择工具，或按 ⌘K 搜索。
+			</p>
+		</div>
 	)
 }
-
-export const Route = createFileRoute('/')({ component: Home })

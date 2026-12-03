@@ -1,11 +1,12 @@
-import { createRootRoute, Outlet } from '@tanstack/react-router'
-import { ThemeProvider } from '@/components/theme-provider'
+import { createRootRoute } from '@tanstack/react-router'
+import { AppShell } from '@/components/app-shell'
+import { PreferencesProvider } from '@/components/preferences-provider'
 
 function RootLayout() {
 	return (
-		<ThemeProvider>
-			<Outlet />
-		</ThemeProvider>
+		<PreferencesProvider>
+			<AppShell />
+		</PreferencesProvider>
 	)
 }
 

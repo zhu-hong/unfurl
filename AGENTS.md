@@ -28,7 +28,8 @@ wails3 build GOOS=windows    # bin/unfurl.exe，CGO=0
 - 图标源是 `build/appicon.png`（矢量源 `build/appicon.svg`）；`build/appicon.icon` 会覆盖它，不要恢复。
 - 前端代码改完必须跑 `cd frontend && pnpm format`，提交前再确认一次（Biome，配置在 `frontend/biome.json`；linter 关闭，只做格式化）。
 - 前端组件用 `pnpm dlx shadcn@latest add <component>`；颜色只走 CSS 变量（`src/index.css`），不写死。
-- bindings 在 `frontend/bindings/local/unfurl`，不手改；改 module 名要同步前端里的 import。
+- 密度由 `html[data-density]` 控制，compact 会把 Tailwind 的 `--spacing` 调到 0.2rem。新组件用 spacing 工具类，别写死像素，否则不跟随密度。
+- bindings 由 wails3 生成，不手改；后端加服务后重新生成，并同步前端 import。
 - 验证显示名用 `open bin/unfurl.app` + `lsappinfo find bundleID=local.unfurl`；直接跑 `Contents/MacOS` 里的可执行文件显示的是进程名。
 - Dock 显示旧名是 LaunchServices 缓存：`lsregister -u <旧路径>`，必要时 `killall Dock`。
 - 项目级 skill 在 `.dsh/skills/shadcn`，只对本仓库生效；需要项目状态时手动跑 `shadcn info --json`。

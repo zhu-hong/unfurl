@@ -128,3 +128,12 @@
 		@apply font-sans;
 	}
 }
+
+html[data-density="compact"] {
+	--spacing: 0.2rem;
+}
+
+html[data-sidebar-resizing="true"] [data-slot="sidebar-gap"],
+html[data-sidebar-resizing="true"] [data-slot="sidebar-container"] {
+	transition: none;
+}

@@ -13,12 +13,14 @@
                 var dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
                 document.documentElement.classList.toggle("dark", dark);
                 document.documentElement.style.colorScheme = dark ? "dark" : "light";
+                var density = localStorage.getItem("unfurl-density");
+                if (density !== "compact" && density !== "comfortable") density = "compact";
+                document.documentElement.dataset.density = density;
             } catch (error) {}
         })();
     </script>
     <style>
-        html, body { margin: 0; height: 100%; background: #06070F; }
-        html:not(.dark) body { background: #ffffff; }
+        html, body { margin: 0; height: 100%; background: var(--background, #06070F); }
         body { overflow: hidden; }
 
         #splash {
