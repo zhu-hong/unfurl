@@ -1,6 +1,7 @@
 import { Link, useRouterState } from '@tanstack/react-router'
-import { Fan, Settings } from 'lucide-react'
+import { Settings } from 'lucide-react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
+import appIcon from '@/assets/app-icon-small.svg'
 import {
 	Sidebar,
 	SidebarContent,
@@ -32,9 +33,14 @@ export function AppSidebar({ onOpenSettings, onResizeStart }: AppSidebarProps) {
 		<Sidebar collapsible="offcanvas">
 			<SidebarHeader className={isMac ? 'pt-10' : 'p-0'}>
 				<div className="flex h-[52px] items-center gap-2 px-2 [--wails-draggable:drag]">
-					<div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-						<Fan className="size-3.5" />
-					</div>
+					<img
+						src={appIcon}
+						alt=""
+						width={32}
+						height={32}
+						className="size-8 shrink-0"
+						draggable={false}
+					/>
 					<span className="text-sm font-semibold">Unfurl</span>
 				</div>
 			</SidebarHeader>

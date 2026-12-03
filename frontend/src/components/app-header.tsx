@@ -42,7 +42,7 @@ export function AppHeader({ onOpenCommand }: AppHeaderProps) {
 				>
 					<Search className="size-4" />
 					<span className="hidden sm:inline">搜索工具</span>
-					<kbd className="pointer-events-none hidden rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] sm:inline">
+					<kbd className="pointer-events-none hidden rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.7em] sm:inline">
 						⌘K
 					</kbd>
 				</Button>

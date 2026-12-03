@@ -11,6 +11,7 @@ const MIN_SIDEBAR_WIDTH = 220
 const MAX_SIDEBAR_WIDTH = 380
 const DEFAULT_SIDEBAR_WIDTH = 256
 const SIDEBAR_WIDTH_KEY = 'unfurl-sidebar-width'
+const SIDEBAR_OPEN_KEY = 'unfurl-sidebar-open'
 
 function readSidebarWidth(): number {
 	try {
@@ -28,10 +29,19 @@ function readSidebarWidth(): number {
 	return DEFAULT_SIDEBAR_WIDTH
 }
 
+function readSidebarOpen(): boolean {
+	try {
+		return localStorage.getItem(SIDEBAR_OPEN_KEY) !== 'false'
+	} catch {
+		return true
+	}
+}
+
 export function AppShell() {
 	const [commandOpen, setCommandOpen] = useState(false)
 	const [settingsOpen, setSettingsOpen] = useState(false)
 	const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth)
+	const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen)
 	const [resizing, setResizing] = useState(false)
 
 	useEffect(() => {
@@ -47,6 +57,14 @@ export function AppShell() {
 			? 'true'
 			: 'false'
 	}, [resizing])
+
+	useEffect(() => {
+		try {
+			localStorage.setItem(SIDEBAR_OPEN_KEY, String(sidebarOpen))
+		} catch {
+			// Persisting is best-effort.
+		}
+	}, [sidebarOpen])
 
 	const startResize = (event: ReactPointerEvent) => {
 		event.preventDefault()
@@ -84,6 +102,8 @@ export function AppShell() {
 
 	return (
 		<SidebarProvider
+			open={sidebarOpen}
+			onOpenChange={setSidebarOpen}
 			style={
 				{
 					'--sidebar-width': `${sidebarWidth}px`,
