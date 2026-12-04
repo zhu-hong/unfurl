@@ -16,10 +16,17 @@ Wails v3 + Go，React 19 + TS + Vite + Tailwind v4 + shadcn/ui（Base UI）。�
 ## 命令
 
 ```sh
-wails3 dev                   # bin/unfurl.dev.app，端口 9245
-wails3 package               # bin/unfurl.app
-wails3 build GOOS=windows    # bin/unfurl.exe，CGO=0
+wails3 dev                            # bin/unfurl.dev.app，端口 9245
+wails3 package                        # bin/unfurl.app（macOS 只出 .app）
+wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CGO=0
 ```
+
+## 产物
+
+- 只出两个产物：macOS 的 `bin/unfurl.app`，Windows x86-64 的 `bin/unfurl.exe`。
+- macOS 只打 `.app`，不打 dmg/pkg 安装器。
+- Windows 只打 64 位便携 exe，不打 MSIX/NSIS 安装包；复制过去打开即用，WebView2 用系统自带运行时。
+- Windows 必须显式指定 `GOARCH=amd64`：`wails3 build GOOS=windows` 默认跟随宿主架构，在 Apple Silicon 上会出 arm64 exe，不作为发布产物。`ARCH=amd64` 不被 `wails3 build` 识别，别用。
 
 ## 约束
 
@@ -37,5 +44,5 @@ wails3 build GOOS=windows    # bin/unfurl.exe，CGO=0
 
 ## 更新
 
-- 前端 `pnpm update --latest`，Go `go get -u ./... && go mod tidy`，改完跑 package 和 windows build。
+- 前端 `pnpm update --latest`，Go `go get -u ./... && go mod tidy`，改完跑 `wails3 package` 和 `wails3 build GOOS=windows GOARCH=amd64`。
 - `@wailsio/runtime` 跟 Wails 版本对齐。
