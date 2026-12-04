@@ -6,6 +6,8 @@ import (
 	"log"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"local/unfurl/internal/platform/devtools"
 )
 
 // Wails uses Go's `embed` package to embed the frontend files into the binary.
@@ -51,6 +53,10 @@ func main() {
 		BackgroundColour: application.NewRGB(6, 7, 15),
 		URL:              "/",
 	})
+
+	// Install the app menu with a working "Toggle Developer Tools" (⌥⌘I).
+	// No-op in production builds and on non-macOS platforms.
+	devtools.Setup(app)
 
 	// Run the application. This blocks until the application has been exited.
 	err := app.Run()
