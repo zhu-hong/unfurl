@@ -5,6 +5,7 @@ package tray
 
 import (
 	"runtime"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -54,10 +55,13 @@ func Setup(app *application.App, window *application.WebviewWindow, icon, templa
 	})
 
 	// Accessory apps are not activated by LaunchServices, so the window
-	// created at startup lands behind the active app. Activate it when it is
-	// shown; without a Dock icon there is no other obvious way in.
+	// created at startup lands behind the active app. Activate it once when it
+	// first becomes visible; later shows are handled by show().
+	var startupFocus sync.Once
 	window.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
-		window.Focus()
+		startupFocus.Do(func() {
+			window.Focus()
+		})
 	})
 
 	registerShortcuts(window)
@@ -70,8 +74,13 @@ func show(window *application.WebviewWindow) {
 	if window.IsMinimised() {
 		window.UnMinimise()
 	}
-	if !window.IsVisible() {
+	if !windowIsVisible(window) {
+		// Hide the native window until the webview has presented a frame.
+		// orderOut tears down the on-screen surface, so showing it directly
+		// would flash an empty window for a frame or two.
+		startReveal(window)
 		window.Show()
+		finishReveal(window)
 	}
 	window.Focus()
 }

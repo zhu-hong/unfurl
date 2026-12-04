@@ -64,6 +64,11 @@ func main() {
 		MinWidth:  780,
 		MinHeight: 580,
 		Mac: application.MacWindow{
+			WindowClass: application.MacWindowClassPanel,
+			PanelPreferences: application.MacPanelPreferences{
+				NonActivating:          true,
+				BecomesKeyOnlyIfNeeded: true,
+			},
 			InvisibleTitleBarHeight: 50,
 			Backdrop:                application.MacBackdropTranslucent,
 			TitleBar:                application.MacTitleBarHiddenInset,
