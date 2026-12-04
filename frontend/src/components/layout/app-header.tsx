@@ -25,7 +25,7 @@ export function AppHeader({ onOpenCommand }: AppHeaderProps) {
 				className={cn(
 					'flex min-w-0 items-center gap-2 [--wails-draggable:no-drag]',
 					// Clear the macOS traffic lights once the sidebar is collapsed.
-					isMac && state === 'collapsed' && 'pl-[84px]',
+					hasWails && isMac && state === 'collapsed' && 'pl-[84px]',
 				)}
 			>
 				<SidebarTrigger className="-ml-1" />

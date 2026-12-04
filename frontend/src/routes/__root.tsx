@@ -1,6 +1,6 @@
 import { createRootRoute } from '@tanstack/react-router'
-import { AppShell } from '@/components/app-shell'
-import { PreferencesProvider } from '@/components/preferences-provider'
+import { AppShell } from '@/components/layout/app-shell'
+import { PreferencesProvider } from '@/providers/preferences-provider'
 
 function RootLayout() {
 	return (

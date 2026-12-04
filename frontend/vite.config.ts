@@ -17,6 +17,36 @@ export default defineConfig({
 			'@': fileURLToPath(new URL('./src', import.meta.url)),
 		},
 	},
+	build: {
+		rolldownOptions: {
+			output: {
+				codeSplitting: {
+					groups: [
+						{
+							name: 'react',
+							test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+						},
+						{
+							name: 'wails',
+							test: /node_modules[\\/]@wailsio[\\/]/,
+						},
+						{
+							name: 'base-ui',
+							test: /node_modules[\\/]@base-ui[\\/]/,
+						},
+						{
+							name: 'tanstack',
+							test: /node_modules[\\/]@tanstack[\\/]/,
+						},
+						{
+							name: 'vendor',
+							test: /node_modules[\\/]/,
+						},
+					],
+				},
+			},
+		},
+	},
 	plugins: [
 		tanstackRouter({ target: 'react', autoCodeSplitting: true }),
 		react(),

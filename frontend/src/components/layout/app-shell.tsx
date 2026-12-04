@@ -1,10 +1,10 @@
 import { Outlet } from '@tanstack/react-router'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { useEffect, useState } from 'react'
-import { AppHeader } from '@/components/app-header'
-import { AppSidebar } from '@/components/app-sidebar'
-import { CommandMenu } from '@/components/command-menu'
-import { SettingsDialog } from '@/components/settings-dialog'
+import { CommandMenu } from '@/components/command/command-menu'
+import { AppHeader } from '@/components/layout/app-header'
+import { AppSidebar } from '@/components/layout/app-sidebar'
+import { SettingsDialog } from '@/components/settings/settings-dialog'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 
 const MIN_SIDEBAR_WIDTH = 220

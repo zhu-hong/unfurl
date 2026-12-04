@@ -32,13 +32,8 @@ export function AppSidebar({ onOpenSettings, onResizeStart }: AppSidebarProps) {
 
 	return (
 		<Sidebar collapsible="offcanvas">
-			<SidebarHeader className={isMac ? 'pt-[48px]' : 'pt-4'}>
-				<div
-					className={cn(
-						'flex items-center gap-2 [--wails-draggable:drag]',
-						isMac ? 'pl-[12px]' : 'pl-2',
-					)}
-				>
+			<SidebarHeader className={cn(hasWails && isMac && 'pt-[46px]')}>
+				<div className="flex items-center gap-2 [--wails-draggable:drag]">
 					<img
 						src={appIcon}
 						alt=""

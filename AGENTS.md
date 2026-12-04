@@ -27,6 +27,7 @@ wails3 build GOOS=windows    # bin/unfurl.exe，CGO=0
 - 改产品名、版本、Bundle ID 改 `build/config.yml`，再跑 `wails3 task common:update:build-assets`；不要手改 plist。
 - 图标源是 `build/appicon.png`（矢量源 `build/appicon.svg`）；`build/appicon.icon` 会覆盖它，不要恢复。
 - 前端代码改完必须跑 `cd frontend && pnpm format`，提交前再确认一次（Biome，配置在 `frontend/biome.json`；linter 关闭，只做格式化）。
+- 组件按功能分目录：`layout/`（外壳）、`command/`（命令面板）、`settings/`（设置）、`ui/`（shadcn 原语）；全局 provider 放 `src/providers`。
 - 前端组件用 `pnpm dlx shadcn@latest add <component>`；颜色只走 CSS 变量（`src/index.css`），不写死。
 - 密度由 `html[data-density]` 控制，compact 会把 Tailwind 的 `--spacing` 调到 0.2rem，同时缩小 `--text-*` 字号。新组件用 spacing 和 text-* 工具类，别写死像素或字号，否则不跟随密度。
 - bindings 由 wails3 生成，不手改；后端加服务后重新生成，并同步前端 import。

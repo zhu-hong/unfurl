@@ -1,5 +1,4 @@
 import { Monitor, Moon, Rows3, Rows4, Sun } from 'lucide-react'
-import { usePreferences } from '@/components/preferences-provider'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -8,6 +7,7 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog'
 import { APP_NAME, APP_VERSION } from '@/config/app'
+import { usePreferences } from '@/providers/preferences-provider'
 
 const themeOptions = [
 	{ value: 'light', label: '浅色', icon: Sun },
