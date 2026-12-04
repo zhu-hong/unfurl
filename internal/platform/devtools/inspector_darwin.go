@@ -236,3 +236,10 @@ func enable() {
 func toggle() {
 	C.wailsAppToggleWebInspector()
 }
+
+// Toggle shows or hides the WebKit inspector. The tray menu calls it in dev
+// builds, where the hidden Dock icon also means no application menu bar and
+// therefore no View menu.
+func Toggle() {
+	toggle()
+}

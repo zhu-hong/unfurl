@@ -1,0 +1,77 @@
+// Package tray owns the status bar item and the window lifecycle that makes
+// Unfurl a menu bar app: closing the window hides it, the process keeps
+// running, and quitting goes through the tray menu.
+package tray
+
+import (
+	"runtime"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+)
+
+// Setup registers the tray icon and menu, and turns the window close button
+// into a hide. Both icons must be square PNGs; macOS scales them to the status
+// bar thickness, Windows to the small icon size.
+//
+// macOS gets the monochrome template glyph: template images are tinted by the
+// system for light and dark menu bars, and their edges stay crisp at 22pt.
+// Windows has no template support, so it keeps the colour app icon.
+func Setup(app *application.App, window *application.WebviewWindow, icon, templateIcon []byte) {
+	statusItem := app.SystemTray.New()
+	statusItem.SetTooltip("Unfurl")
+	if runtime.GOOS == "darwin" {
+		statusItem.SetTemplateIcon(templateIcon)
+	} else {
+		statusItem.SetIcon(icon)
+	}
+
+	// Left click brings the window forward; the menu is right-click only.
+	// Focus activates the app without changing the window level, so the
+	// window comes to the front but is not kept on top.
+	statusItem.OnClick(func() {
+		show(window)
+	})
+	statusItem.OnRightClick(func() {
+		statusItem.OpenMenu()
+	})
+
+	menu := app.NewMenu()
+	menu.Add("显示 Unfurl").OnClick(func(*application.Context) {
+		show(window)
+	})
+	addDeveloperToolsItem(menu)
+	menu.AddSeparator()
+	menu.Add("版本 " + appVersion()).SetEnabled(false)
+	menu.Add("退出 Unfurl").OnClick(func(*application.Context) {
+		app.Quit()
+	})
+	statusItem.SetMenu(menu)
+
+	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		window.Hide()
+		e.Cancel()
+	})
+
+	// Accessory apps are not activated by LaunchServices, so the window
+	// created at startup lands behind the active app. Activate it when it is
+	// shown; without a Dock icon there is no other obvious way in.
+	window.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
+		window.Focus()
+	})
+
+	registerShortcuts(window)
+}
+
+// show restores the window from hidden or minimised state. Without a Dock
+// icon the tray menu is the only way back, so a minimised window must be
+// unminimised before it can be focused.
+func show(window *application.WebviewWindow) {
+	if window.IsMinimised() {
+		window.UnMinimise()
+	}
+	if !window.IsVisible() {
+		window.Show()
+	}
+	window.Focus()
+}

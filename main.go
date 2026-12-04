@@ -8,6 +8,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"local/unfurl/internal/platform/devtools"
+	"local/unfurl/internal/platform/tray"
 )
 
 // Wails uses Go's `embed` package to embed the frontend files into the binary.
@@ -17,6 +18,19 @@ import (
 
 //go:embed all:frontend/dist
 var assets embed.FS
+
+// trayIcon is the app icon scaled down to 44px (22pt on a 2x display). Windows
+// picks the small icon size from it.
+//
+//go:embed build/trayicon.png
+var trayIcon []byte
+
+// trayTemplateIcon is the fan from the app icon as a monochrome template
+// glyph. macOS renders it black or white to match the menu bar; a detailed
+// 22pt bitmap of the whole app icon turns to mud at that size.
+//
+//go:embed build/trayicon-template.png
+var trayTemplateIcon []byte
 
 // main function serves as the application's entry point. It initializes the application,
 // creates the main window, and runs the application until it exits.
@@ -33,12 +47,16 @@ func main() {
 			Handler: application.AssetFileServerFS(assets),
 		},
 		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
+			// Accessory keeps the app out of the Dock and the app switcher;
+			// the tray menu is the only entry point.
+			ActivationPolicy: application.ActivationPolicyAccessory,
+			// Closing the window hides it instead of ending the process.
+			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 	})
 
 	// Create the main window.
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	mainWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "Unfurl",
 		// Window sized to the golden ratio (1000 / 618 ≈ 1.618).
 		Width:     1000,
@@ -57,6 +75,9 @@ func main() {
 	// Install the app menu with a working "Toggle Developer Tools" (⌥⌘I).
 	// No-op in production builds and on non-macOS platforms.
 	devtools.Setup(app)
+
+	// Register the tray icon, its menu, and the hide-on-close hook.
+	tray.Setup(app, mainWindow, trayIcon, trayTemplateIcon)
 
 	// Run the application. This blocks until the application has been exited.
 	err := app.Run()
