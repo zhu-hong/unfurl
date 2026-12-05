@@ -30,6 +30,7 @@ func NewRouter(web http.Handler, deps Deps) *gin.Engine {
 
 	registerHealthRoutes(engine)
 	registerFengbaoRoutes(engine, deps)
+	registerSubscriptionRoutes(engine, deps)
 	registerStaticRoutes(engine)
 	registerWebRoutes(engine, web)
 

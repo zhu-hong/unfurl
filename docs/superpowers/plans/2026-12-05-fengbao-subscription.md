@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-05-fengbao-subscription-design.md`
 
+> **实施改定（2026-12-05，用户要求）**：下载从原生保存对话框改为 `GET /api/fengbao/subscriptions/:id/playlist.m3u` 数据流链接，前端只把链接交给系统浏览器或新标签页。`internal/platform/filesaver` 已删除，Task 5 取消；Task 6 的下载探针改为 `want=raw`；Task 8 用下载 Dialog 展示链接；`http.ts` 不再需要 `timeoutMs`。设计文档已同步。
+
 ## Global Constraints
 
 - 分层方向：`domain` 不 import `usecase`/`api`/`repo`；`usecase` 只依赖 `domain` 和自己声明的接口；`repo`/`platform` 实现接口；`api` 只做协议转换；组装只在 `main.go`。

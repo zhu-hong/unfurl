@@ -8,11 +8,13 @@ import (
 
 	"local/unfurl/internal/domain/hls"
 	"local/unfurl/internal/usecase/fengbao"
+	"local/unfurl/internal/usecase/subscription"
 )
 
 // Deps are the usecases the HTTP routes call. The composition root fills them.
 type Deps struct {
-	Fengbao *fengbao.Service
+	Fengbao       *fengbao.Service
+	Subscriptions *subscription.Service
 }
 
 type openRequest struct {

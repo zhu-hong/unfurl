@@ -69,22 +69,6 @@ func (f *fakeStore) Delete(id string) (bool, error) {
 	return true, nil
 }
 
-type fakeSaver struct {
-	path      string
-	cancelled bool
-	err       error
-	name      string
-	content   []byte
-	calls     int
-}
-
-func (f *fakeSaver) Save(name string, content []byte) (string, bool, error) {
-	f.calls++
-	f.name = name
-	f.content = append([]byte(nil), content...)
-	return f.path, f.cancelled, f.err
-}
-
 func mustURL(t *testing.T, raw string) *url.URL {
 	t.Helper()
 	parsed, err := url.Parse(raw)
@@ -107,8 +91,8 @@ func pageHTML(title string, episodes ...string) []byte {
 	return []byte(builder.String())
 }
 
-func newService(src subscription.PageSource, store subscription.Store, saver subscription.FileSaver) *subscription.Service {
-	return subscription.New(src, store, saver, testBaseURL+"/")
+func newService(src subscription.PageSource, store subscription.Store) *subscription.Service {
+	return subscription.New(src, store, testBaseURL+"/")
 }
 
 func oldSubscription(id, name, pageURL string, episodes ...bfzy.Episode) subscription.Subscription {
@@ -129,9 +113,8 @@ func TestAddParsesPageAndStores(t *testing.T) {
 		final: mustURL(t, "https://example.com/detail/1.html"),
 	}
 	store := newFakeStore()
-	saver := &fakeSaver{}
 
-	got, err := newService(src, store, saver).Add(context.Background(), "https://example.com/detail/1.html")
+	got, err := newService(src, store).Add(context.Background(), "https://example.com/detail/1.html")
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
@@ -150,9 +133,6 @@ func TestAddParsesPageAndStores(t *testing.T) {
 	if _, ok := store.subs[got.ID]; !ok {
 		t.Fatal("subscription was not stored")
 	}
-	if saver.calls != 0 {
-		t.Fatal("Add saved a file")
-	}
 }
 
 func TestAddDefaultsNameWhenPageTitleEmpty(t *testing.T) {
@@ -160,7 +140,7 @@ func TestAddDefaultsNameWhenPageTitleEmpty(t *testing.T) {
 		body:  pageHTML("", "第1集$https://cdn.example.com/1.m3u8"),
 		final: mustURL(t, "https://example.com/detail/1.html"),
 	}
-	got, err := newService(src, newFakeStore(), &fakeSaver{}).Add(context.Background(), "https://example.com/detail/1.html")
+	got, err := newService(src, newFakeStore()).Add(context.Background(), "https://example.com/detail/1.html")
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
@@ -173,7 +153,7 @@ func TestAddRejectsBadURL(t *testing.T) {
 	for _, raw := range []string{"", "ftp://example.com/x", "example.com/x"} {
 		t.Run(raw, func(t *testing.T) {
 			src := &fakeSource{}
-			_, err := newService(src, newFakeStore(), &fakeSaver{}).Add(context.Background(), raw)
+			_, err := newService(src, newFakeStore()).Add(context.Background(), raw)
 			if !errors.Is(err, subscription.ErrBadURL) {
 				t.Fatalf("err = %v, want ErrBadURL", err)
 			}
@@ -186,7 +166,7 @@ func TestAddRejectsBadURL(t *testing.T) {
 
 func TestAddMapsUpstreamError(t *testing.T) {
 	src := &fakeSource{err: errors.New("boom")}
-	_, err := newService(src, newFakeStore(), &fakeSaver{}).Add(context.Background(), "https://example.com/detail/1.html")
+	_, err := newService(src, newFakeStore()).Add(context.Background(), "https://example.com/detail/1.html")
 	if !errors.Is(err, subscription.ErrUpstream) {
 		t.Fatalf("err = %v, want ErrUpstream", err)
 	}
@@ -197,7 +177,7 @@ func TestAddMapsInvalidPage(t *testing.T) {
 		body:  []byte(`<html><body>no playlist</body></html>`),
 		final: mustURL(t, "https://example.com/detail/1.html"),
 	}
-	_, err := newService(src, newFakeStore(), &fakeSaver{}).Add(context.Background(), "https://example.com/detail/1.html")
+	_, err := newService(src, newFakeStore()).Add(context.Background(), "https://example.com/detail/1.html")
 	if !errors.Is(err, subscription.ErrInvalidPage) {
 		t.Fatalf("err = %v, want ErrInvalidPage", err)
 	}
@@ -210,7 +190,7 @@ func TestAddRejectsDuplicateURL(t *testing.T) {
 		final: mustURL(t, "https://example.com/detail/1.html"),
 	}
 
-	_, err := newService(src, store, &fakeSaver{}).Add(context.Background(), "https://example.com/detail/1.html")
+	_, err := newService(src, store).Add(context.Background(), "https://example.com/detail/1.html")
 	if !errors.Is(err, subscription.ErrDuplicate) {
 		t.Fatalf("err = %v, want ErrDuplicate", err)
 	}
@@ -222,7 +202,7 @@ func TestUpdateOnlyNameDoesNotFetch(t *testing.T) {
 	store := newFakeStore(existing)
 	src := &fakeSource{}
 
-	got, err := newService(src, store, &fakeSaver{}).Update(context.Background(), "sub_1", "新名", "")
+	got, err := newService(src, store).Update(context.Background(), "sub_1", "新名", "")
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -249,7 +229,7 @@ func TestUpdateURLReparsesAndUpdatesTimestamp(t *testing.T) {
 		final: mustURL(t, "https://example.com/detail/2.html"),
 	}
 
-	got, err := newService(src, store, &fakeSaver{}).Update(context.Background(), "sub_1", "", "https://example.com/detail/2.html")
+	got, err := newService(src, store).Update(context.Background(), "sub_1", "", "https://example.com/detail/2.html")
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -276,7 +256,7 @@ func TestUpdateFailureKeepsOldRecord(t *testing.T) {
 	store := newFakeStore(existing)
 	src := &fakeSource{err: errors.New("boom")}
 
-	_, err := newService(src, store, &fakeSaver{}).Update(context.Background(), "sub_1", "新名", "https://example.com/detail/2.html")
+	_, err := newService(src, store).Update(context.Background(), "sub_1", "新名", "https://example.com/detail/2.html")
 	if !errors.Is(err, subscription.ErrUpstream) {
 		t.Fatalf("err = %v, want ErrUpstream", err)
 	}
@@ -295,7 +275,7 @@ func TestRefreshReplacesEpisodesKeepsName(t *testing.T) {
 		final: mustURL(t, "https://example.com/detail/1.html"),
 	}
 
-	got, err := newService(src, store, &fakeSaver{}).Refresh(context.Background(), "sub_1")
+	got, err := newService(src, store).Refresh(context.Background(), "sub_1")
 	if err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
@@ -316,7 +296,7 @@ func TestRefreshFailureKeepsEpisodes(t *testing.T) {
 	store := newFakeStore(existing)
 	src := &fakeSource{err: errors.New("boom")}
 
-	_, err := newService(src, store, &fakeSaver{}).Refresh(context.Background(), "sub_1")
+	_, err := newService(src, store).Refresh(context.Background(), "sub_1")
 	if !errors.Is(err, subscription.ErrUpstream) {
 		t.Fatalf("err = %v, want ErrUpstream", err)
 	}
@@ -326,7 +306,7 @@ func TestRefreshFailureKeepsEpisodes(t *testing.T) {
 }
 
 func TestDeleteMissing(t *testing.T) {
-	err := newService(&fakeSource{}, newFakeStore(), &fakeSaver{}).Delete("nope")
+	err := newService(&fakeSource{}, newFakeStore()).Delete("nope")
 	if !errors.Is(err, subscription.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
@@ -338,7 +318,7 @@ func TestExportPlainList(t *testing.T) {
 		bfzy.Episode{Name: "第二集", URL: "https://example.com/2.m3u8"})
 	store := newFakeStore(sub)
 
-	content, filename, err := newService(&fakeSource{}, store, &fakeSaver{}).Export("sub_1")
+	content, filename, err := newService(&fakeSource{}, store).Export("sub_1")
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -361,7 +341,7 @@ func TestExportPlainList(t *testing.T) {
 func TestExportSanitizesFilename(t *testing.T) {
 	sub := oldSubscription("sub_1", `a/b:c*d?e`, "https://example.com/detail/1.html",
 		bfzy.Episode{Name: "第一集", URL: "https://example.com/1.m3u8"})
-	_, filename, err := newService(&fakeSource{}, newFakeStore(sub), &fakeSaver{}).Export("sub_1")
+	_, filename, err := newService(&fakeSource{}, newFakeStore(sub)).Export("sub_1")
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -373,7 +353,7 @@ func TestExportSanitizesFilename(t *testing.T) {
 func TestExportReplacesNewlinesInNames(t *testing.T) {
 	sub := oldSubscription("sub_1", "剧名", "https://example.com/detail/1.html",
 		bfzy.Episode{Name: "第一\n集", URL: "https://example.com/1.m3u8"})
-	content, _, err := newService(&fakeSource{}, newFakeStore(sub), &fakeSaver{}).Export("sub_1")
+	content, _, err := newService(&fakeSource{}, newFakeStore(sub)).Export("sub_1")
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -383,53 +363,8 @@ func TestExportReplacesNewlinesInNames(t *testing.T) {
 }
 
 func TestExportMissing(t *testing.T) {
-	_, _, err := newService(&fakeSource{}, newFakeStore(), &fakeSaver{}).Export("nope")
+	_, _, err := newService(&fakeSource{}, newFakeStore()).Export("nope")
 	if !errors.Is(err, subscription.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
-	}
-}
-
-func TestDownloadSavesContent(t *testing.T) {
-	sub := oldSubscription("sub_1", "剧名", "https://example.com/detail/1.html",
-		bfzy.Episode{Name: "第一集", URL: "https://example.com/1.m3u8"})
-	saver := &fakeSaver{path: "/tmp/剧名.m3u"}
-
-	path, cancelled, err := newService(&fakeSource{}, newFakeStore(sub), saver).Download("sub_1")
-	if err != nil {
-		t.Fatalf("Download: %v", err)
-	}
-	if cancelled || path != "/tmp/剧名.m3u" {
-		t.Fatalf("path = %q, cancelled = %v", path, cancelled)
-	}
-	if saver.name != "剧名.m3u" {
-		t.Fatalf("suggested name = %q", saver.name)
-	}
-	if !strings.HasPrefix(string(saver.content), "#EXTM3U\n") {
-		t.Fatalf("content = %q", saver.content)
-	}
-}
-
-func TestDownloadCancel(t *testing.T) {
-	sub := oldSubscription("sub_1", "剧名", "https://example.com/detail/1.html",
-		bfzy.Episode{Name: "第一集", URL: "https://example.com/1.m3u8"})
-	saver := &fakeSaver{cancelled: true}
-
-	path, cancelled, err := newService(&fakeSource{}, newFakeStore(sub), saver).Download("sub_1")
-	if err != nil {
-		t.Fatalf("Download: %v", err)
-	}
-	if !cancelled || path != "" {
-		t.Fatalf("path = %q, cancelled = %v", path, cancelled)
-	}
-}
-
-func TestDownloadSaveFailure(t *testing.T) {
-	sub := oldSubscription("sub_1", "剧名", "https://example.com/detail/1.html",
-		bfzy.Episode{Name: "第一集", URL: "https://example.com/1.m3u8"})
-	saver := &fakeSaver{err: errors.New("disk full")}
-
-	_, _, err := newService(&fakeSource{}, newFakeStore(sub), saver).Download("sub_1")
-	if !errors.Is(err, subscription.ErrSaveFailed) {
-		t.Fatalf("err = %v, want ErrSaveFailed", err)
 	}
 }

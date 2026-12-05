@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"local/unfurl/internal/usecase/fengbao"
+	"local/unfurl/internal/usecase/subscription"
 )
 
 // decodeError requires a protocol-shaped error body and returns it.
@@ -104,9 +105,13 @@ func TestUnknownUsecaseErrorIsInternal(t *testing.T) {
 type apiProbe struct {
 	method      string
 	path        func(upstreamURL string) string
+	route       string // route template for the coverage table; empty means path is the template
 	body        func(upstreamURL string) string
 	want        string // "json", "raw" (non-JSON body) or "empty" (204)
 	contentType string // required when want is "raw"
+	status      int    // expected success status; 0 means 200
+	failurePath string // path for the malformed probe; empty means the same as path
+	skipFailure bool   // true when no malformed request can be built
 }
 
 var apiEndpoints = []apiProbe{
@@ -129,11 +134,62 @@ var apiEndpoints = []apiProbe{
 		body:   func(u string) string { return `{"url":"` + u + `/index.m3u8"}` },
 		want:   "empty",
 	},
+	{
+		method:      http.MethodGet,
+		path:        func(string) string { return "/api/fengbao/subscriptions" },
+		want:        "json",
+		skipFailure: true,
+	},
+	{
+		method: http.MethodPost,
+		path:   func(string) string { return "/api/fengbao/subscriptions" },
+		body:   func(u string) string { return `{"url":"` + u + `/detail"}` },
+		want:   "json",
+		status: http.StatusCreated,
+	},
+	{
+		method: http.MethodPatch,
+		path:   func(string) string { return "/api/fengbao/subscriptions/probe" },
+		route:  "/api/fengbao/subscriptions/:id",
+		body:   func(string) string { return `{"name":"probe"}` },
+		want:   "json",
+	},
+	{
+		method:      http.MethodPost,
+		path:        func(string) string { return "/api/fengbao/subscriptions/probe/refresh" },
+		route:       "/api/fengbao/subscriptions/:id/refresh",
+		want:        "json",
+		failurePath: "/api/fengbao/subscriptions/missing/refresh",
+	},
+	{
+		method:      http.MethodGet,
+		path:        func(string) string { return "/api/fengbao/subscriptions/probe/playlist.m3u" },
+		route:       "/api/fengbao/subscriptions/:id/playlist.m3u",
+		want:        "raw",
+		contentType: "audio/x-mpegurl",
+		failurePath: "/api/fengbao/subscriptions/missing/playlist.m3u",
+	},
+	{
+		method:      http.MethodDelete,
+		path:        func(string) string { return "/api/fengbao/subscriptions/probe" },
+		route:       "/api/fengbao/subscriptions/:id",
+		want:        "empty",
+		failurePath: "/api/fengbao/subscriptions/missing",
+	},
 }
 
 // barePath strips the query so a probe can be turned into a malformed request.
 func (p apiProbe) barePath(upstreamURL string) string {
 	return strings.SplitN(p.path(upstreamURL), "?", 2)[0]
+}
+
+// routePath is the template compared against engine.Routes, so :id routes and
+// concrete probe paths line up.
+func (p apiProbe) routePath(upstreamURL string) string {
+	if p.route != "" {
+		return p.route
+	}
+	return p.barePath(upstreamURL)
 }
 
 func TestAPIEndpointProtocolCoverage(t *testing.T) {
@@ -149,7 +205,7 @@ func TestAPIEndpointProtocolCoverage(t *testing.T) {
 	}
 	probed := map[string]bool{}
 	for _, p := range apiEndpoints {
-		probed[p.method+" "+p.barePath(upstream.URL)] = true
+		probed[p.method+" "+p.routePath(upstream.URL)] = true
 	}
 	for key := range registered {
 		if !probed[key] {
@@ -191,8 +247,12 @@ func TestAPIEndpointProtocolCoverage(t *testing.T) {
 					t.Fatalf("content-type = %q, want %q", ct, p.contentType)
 				}
 			case "json":
-				if rec.Code != http.StatusOK {
-					t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+				wantStatus := p.status
+				if wantStatus == 0 {
+					wantStatus = http.StatusOK
+				}
+				if rec.Code != wantStatus {
+					t.Fatalf("status = %d, want %d (body = %s)", rec.Code, wantStatus, rec.Body.String())
 				}
 				if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
 					t.Fatalf("content-type = %q, want JSON", ct)
@@ -210,8 +270,15 @@ func TestAPIEndpointProtocolCoverage(t *testing.T) {
 	// request is malformed; exception endpoints are no exception here.
 	for _, p := range apiEndpoints {
 		t.Run("failure "+p.method+" "+p.barePath(upstream.URL), func(t *testing.T) {
+			if p.skipFailure {
+				t.Skip("no malformed request can be built for this endpoint")
+			}
+			failurePath := p.barePath(upstream.URL)
+			if p.failurePath != "" {
+				failurePath = p.failurePath
+			}
 			rec := httptest.NewRecorder()
-			req := httptest.NewRequest(p.method, p.barePath(upstream.URL), nil)
+			req := httptest.NewRequest(p.method, failurePath, nil)
 			engine.ServeHTTP(rec, req)
 
 			if rec.Code >= 200 && rec.Code < 300 {
@@ -254,6 +321,11 @@ var protocolCodes = []string{
 	CodeFengbaoUnsupported,
 	CodeFengbaoPlayerUnavailable,
 	CodeFengbaoUpstreamError,
+	CodeSubscriptionBadURL,
+	CodeSubscriptionDuplicate,
+	CodeSubscriptionNotFound,
+	CodeSubscriptionUpstream,
+	CodeSubscriptionInvalidPage,
 	CodeInternal,
 }
 
@@ -272,6 +344,16 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 	htmlEngine := newTestEngine(html, &stubLauncher{})
 	liveEngine := newTestEngine(live, &stubLauncher{})
 	unavailableEngine := newTestEngine(ok, &stubLauncher{err: fengbao.ErrPlayerUnavailable})
+	subscriptionUpstreamEngine := newSubscriptionEngine(subscription.New(
+		&fakePageSource{err: errors.New("boom")},
+		newMemoryStore(),
+		"http://127.0.0.1:12138",
+	))
+	subscriptionInvalidEngine := newSubscriptionEngine(subscription.New(
+		&fakePageSource{body: []byte(`<html><body>no playlist</body></html>`), final: mustParseURL()},
+		newMemoryStore(),
+		"http://127.0.0.1:12138",
+	))
 
 	analyze := func(source string) *http.Request {
 		return httptest.NewRequest(http.MethodGet,
@@ -292,6 +374,11 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 		{CodeFengbaoUnsupported, liveEngine, analyze(live.URL)},
 		{CodeFengbaoUpstreamError, notFoundEngine, analyze(notFound.URL)},
 		{CodeFengbaoPlayerUnavailable, unavailableEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/open", strings.NewReader(openBody))},
+		{CodeSubscriptionBadURL, okEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/subscriptions", strings.NewReader(`{"url":"ftp://x"}`))},
+		{CodeSubscriptionDuplicate, okEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/subscriptions", strings.NewReader(`{"url":"https://example.com/detail"}`))},
+		{CodeSubscriptionNotFound, okEngine, httptest.NewRequest(http.MethodDelete, "/api/fengbao/subscriptions/missing", nil)},
+		{CodeSubscriptionUpstream, subscriptionUpstreamEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/subscriptions", strings.NewReader(`{"url":"https://example.com/new"}`))},
+		{CodeSubscriptionInvalidPage, subscriptionInvalidEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/subscriptions", strings.NewReader(`{"url":"https://example.com/new"}`))},
 	}
 
 	produced := map[string]bool{}

@@ -25,7 +25,10 @@ func newTestService(source fengbao.PlaylistSource, launcher fengbao.Launcher) *f
 }
 
 func newTestEngine(upstream *httptest.Server, launcher fengbao.Launcher) *gin.Engine {
-	return NewRouter(http.NotFoundHandler(), Deps{Fengbao: newTestService(remotehttp.New(upstream.Client()), launcher)})
+	return NewRouter(http.NotFoundHandler(), Deps{
+		Fengbao:       newTestService(remotehttp.New(upstream.Client()), launcher),
+		Subscriptions: newTestSubscriptionService(),
+	})
 }
 
 func newPlaylistServer(body string, status int) *httptest.Server {

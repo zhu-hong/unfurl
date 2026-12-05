@@ -110,17 +110,22 @@ Unfurl 的前端通过 `http://127.0.0.1:12138` 调本机服务，不走 Wails b
 | `fengbao_unsupported` | 422 | 直播流、分离音轨等无法改写的形式 |
 | `fengbao_player_unavailable` | 501 | 当前平台没有 IINA 或未安装 |
 | `fengbao_upstream_error` | 502 | 上游非 2xx、超时、重定向超限 |
+| `subscription_bad_url` | 400 | 订阅链接不是 http(s) |
+| `subscription_duplicate` | 409 | 同一详情页已订阅 |
+| `subscription_not_found` | 404 | 订阅 ID 不存在 |
+| `subscription_upstream_error` | 502 | 详情页抓取失败 |
+| `subscription_invalid_page` | 422 | 详情页里没有 bfzym3u8 播放列表 |
 | `internal_error` | 500 | 未分类的内部错误，不透传原始 err.Error() |
 
 前端还会产生四个 code，它们不来自服务端，但拦截器用同一套 `ApiError` 抛出去：`network_error`（连不上服务）、`timeout`（超过 35 秒）、`protocol_error`（响应不符合本协议）、`unknown_error`（错误信封存在但缺 `code`）。
 
 ### 5.4 例外端点
 
-body 的 Content-Type 不是 `application/json` 的端点属于例外，目前只有 `GET /api/fengbao/playlist`（`application/vnd.apple.mpegurl`）。
+body 的 Content-Type 不是 `application/json` 的端点属于例外，目前有两处：`GET /api/fengbao/playlist`（`application/vnd.apple.mpegurl`，IINA 直接取）和 `GET /api/fengbao/subscriptions/:id/playlist.m3u`（`audio/x-mpegurl`，浏览器按链接下载）。
 
 例外规则：
 
-- 前端不解析、不套错误信封，需要时把原始 `Response` 交出去。playlist 的消费方是 IINA，前端根本不请求它。
+- 前端不解析、不套错误信封，需要时把原始 `Response` 交出去。playlist 的消费方是 IINA，前端根本不请求它；订阅下载的消费方是浏览器，前端只把 URL 交给用户。
 - **非 2xx 时仍然返回 JSON 错误信封**。上游挂了就是 502 + `fengbao_upstream_error`，播放器拿到非 2xx 自行处理。错误路径不留口子，否则同一个端点有两个失败格式。
 - 例外在测试里显式登记（见 5.7），不写进生产代码的运行时判断。
 

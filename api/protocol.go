@@ -19,6 +19,11 @@ const (
 	CodeFengbaoUnsupported       = "fengbao_unsupported"
 	CodeFengbaoPlayerUnavailable = "fengbao_player_unavailable"
 	CodeFengbaoUpstreamError     = "fengbao_upstream_error"
+	CodeSubscriptionBadURL       = "subscription_bad_url"
+	CodeSubscriptionDuplicate    = "subscription_duplicate"
+	CodeSubscriptionNotFound     = "subscription_not_found"
+	CodeSubscriptionUpstream     = "subscription_upstream_error"
+	CodeSubscriptionInvalidPage  = "subscription_invalid_page"
 	CodeInternal                 = "internal_error"
 )
 

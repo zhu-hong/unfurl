@@ -54,7 +54,7 @@
 | 下载内容 | 每条指向本机过滤接口，播放时 Unfurl 要开着 | 用户 |
 | 存储 | 本机 JSON 文件 | 用户（评审时确认保持 JSON） |
 | 更新 | 手动按钮，重新抓页面 | 我方提案 |
-| 下载方式 | 原生保存对话框 | 我方提案 |
+| 下载方式 | HTTP 数据流链接，浏览器直接下载 | 用户（实施中改定） |
 | m3u 分组 | 不写 `group-title`，条目平铺 | 用户（评审时改定） |
 | 页面解析 | `div.playlist.wbox.bfzym3u8` 里的 `copy_bfzym3u8[]` | 调研结论 |
 
@@ -78,11 +78,11 @@
 
 ### 4.3 怎么下载
 
-**A. 原生保存对话框（选定）**。用户选路径，文件名默认剧名。Wails v3 的 `Dialog.SaveFile` 在 macOS 和 Windows 都有。
+**A. HTTP 数据流链接（选定）**。`GET /api/fengbao/subscriptions/:id/playlist.m3u` 直接吐文件，带 `Content-Disposition: attachment` 和 UTF-8 文件名。前端只负责把链接交给系统浏览器或新标签页，下载本身由浏览器完成。不依赖 Wails 对话框，普通浏览器打开 `:12138` 也能用；这个地址还能直接当播放器的订阅地址。
 
-**B. 浏览器 Blob 下载**。WebView 的下载行为没验证过，打包后可能没反应。
+**B. 原生保存对话框**。Wails 的 `Dialog.SaveFile` 体验好，但把下载能力绑在 Wails 上；运行环境不是 Wails 时没有这个 API，前端也得为它加一层判断。已否。
 
-**C. 直接写 `~/Downloads`**。不用选，但重名、位置不可控。
+**C. 前端 Blob 下载**。WebView 的下载行为不一致，跨源时 `download` 属性也不可靠；还要把文件内容整段拉到前端。已否。
 
 ### 4.4 什么时候更新
 
@@ -110,8 +110,7 @@ internal/domain/bfzy/testdata/               真实页面裁剪后的夹具
 internal/usecase/subscription/               订阅用例：增删改查、更新、导出、下载
 internal/repo/subscriptions/                 JSON 文件存储
 internal/repo/remotehttp/                    通用远程文本抓取（由 remoteplaylist 改名）
-internal/platform/filesaver/                 原生保存对话框 + 写文件
-api/subscriptions.go                         HTTP 路由、DTO、错误映射
+api/subscriptions.go                         HTTP 路由、DTO、错误映射、m3u 下载端点
 frontend/src/tools/fengbao-subscriptions/    页面、接口封装、子组件
 ```
 
@@ -210,11 +209,7 @@ type Store interface {
     Delete(id string) (bool, error)
 }
 
-type FileSaver interface {
-    Save(suggestedName string, content []byte) (path string, cancelled bool, err error)
-}
-
-func New(source PageSource, store Store, saver FileSaver, baseURL string) *Service
+func New(source PageSource, store Store, baseURL string) *Service
 ```
 
 - `List()`：透传存储。
@@ -222,8 +217,7 @@ func New(source PageSource, store Store, saver FileSaver, baseURL string) *Servi
 - `Update(ctx, id, name, pageURL)`：取旧记录；链接变了就重新抓、解析、查重；只改名就不抓；`updatedAt` 只在重新解析成功时更新；失败不改任何字段。
 - `Refresh(ctx, id)`：用存着的链接重新抓、解析，替换 episodes 和 `updatedAt`；名称不变；失败保留旧集数并返回错误。
 - `Delete(id)`：不存在返回 `ErrNotFound`。
-- `Export(id)`：用缓存的 episodes 生成 m3u，不发网络请求；文件名 `<名称>.m3u`，清洗非法字符。
-- `Download(id)`：`Export` 后交给 `FileSaver`；用户取消不算错误。
+- `Export(id)`：用缓存的 episodes 生成 m3u，不发网络请求；文件名 `<名称>.m3u`，清洗非法字符。下载端点直接用它，不再有保存端口。
 
 m3u 生成：
 
@@ -247,10 +241,9 @@ ErrUpstream     // 页面打不开、非 200、超时
 ErrInvalidPage  // 页面里没有 bfzym3u8 播放列表
 ErrDuplicate    // 同一页面已订阅
 ErrNotFound     // 订阅不存在
-ErrSaveFailed   // 写文件失败
 ```
 
-保存文件失败由 `FileSaver` 返回，用例包成 `ErrSaveFailed`，api 映射成 `subscription_save_failed`。
+下载失败就是端点返回 404/500 的 JSON 错误信封，不再有单独的「保存失败」错误码。
 
 ### 5.5 HTTP 接口
 
@@ -260,7 +253,7 @@ POST   /api/fengbao/subscriptions                 添加 {"url":"..."}
 PATCH  /api/fengbao/subscriptions/:id             改名/换链接 {"name":"...","url":"..."}
 DELETE /api/fengbao/subscriptions/:id             删除
 POST   /api/fengbao/subscriptions/:id/refresh     重新解析
-POST   /api/fengbao/subscriptions/:id/download    保存 m3u
+GET    /api/fengbao/subscriptions/:id/playlist.m3u 下载 m3u（非 JSON 成功响应）
 ```
 
 DTO：
@@ -279,7 +272,8 @@ DTO：
 不返回 episodes 全文；列表够用，导出在后端做。
 
 - 添加成功 201；PATCH/refresh 200；DELETE 204。
-- 下载返回 `{"path":"/Users/…/背后 第二季.m3u"}`；用户取消返回 `{"path":""}`，仍是 200。
+- 下载成功 200，`Content-Type: audio/x-mpegurl`，`Content-Disposition: attachment; filename="subscription.m3u"; filename*=UTF-8''<编码后的剧名.m3u>`。文件内容就是 `Export` 的字节。
+- 下载的错误路径仍是 JSON 信封：ID 不存在 404 `subscription_not_found`，存储错误 500 `internal_error`。这是继 `/api/fengbao/playlist` 之后第二个「成功非 JSON、失败仍 JSON」的端点，响应协议文档的例外列表要同步。
 - 错误码：
 
 | code | 状态 | 场景 |
@@ -289,39 +283,23 @@ DTO：
 | `subscription_not_found` | 404 | 订阅不存在 |
 | `subscription_upstream_error` | 502 | 页面抓取失败 |
 | `subscription_invalid_page` | 422 | 页面里没有暴风资源的播放列表 |
-| `subscription_save_failed` | 500 | 写文件失败 |
 | `internal_error` | 500 | 存储等其他失败 |
 
-- 新路由全部登记到 `api/protocol_test.go` 的 `apiEndpoints`，跑 `go test ./api`。协议测试需要预置一条订阅和假的页面源/保存器，保证每个 probe 能成功。现有探针默认成功状态是 200、失败请求是「同一路径不带 body」；这次要补三处：创建返回 201，探针要接受；列表端点没有可构造的失败请求，标记跳过；带 `:id` 的端点在失败用例里换成不存在的 ID。路由覆盖表里的 `:id` 和具体 ID 要按模板归一化再比较。
+- 新路由全部登记到 `api/protocol_test.go` 的 `apiEndpoints`，跑 `go test ./api`。协议测试需要预置一条订阅和假的页面源，保证每个 probe 能成功。现有探针默认成功状态是 200、失败请求是「同一路径不带 body」；这次要补三处：创建返回 201，探针要接受；列表端点没有可构造的失败请求，标记跳过；带 `:id` 的端点在失败用例里换成不存在的 ID。下载探针用 `want=raw` 断言 `audio/x-mpegurl`，失败用例指向不存在的 ID 并仍按 JSON 信封解析。路由覆盖表里的 `:id` 和具体 ID 用模板字段对齐。
 
-下载的超时：现有 `request` 固定 35 秒，用户可能在保存对话框里停很久。给 `RequestOptions` 加 `timeoutMs`，下载用 5 分钟，其余不变。
+### 5.6 下载端点与链接
 
-### 5.6 原生保存
+`GET /api/fengbao/subscriptions/:id/playlist.m3u` 直接输出 m3u：
 
-`internal/platform/filesaver`：
+- 文件名来自 `Export`；`Content-Disposition` 同时给 ASCII 兜底 `filename="subscription.m3u"` 和 RFC 5987 的 `filename*=UTF-8''<剧名.m3u>`。
+- 成功 `audio/x-mpegurl`；失败仍走 `abortWithSubscriptionError`，保持 JSON 信封。
+- 服务端不读写 Wails API，也不弹任何对话框。
 
-```go
-func (Saver) Save(suggestedName string, content []byte) (string, bool, error) {
-    path, err := application.Get().Dialog.SaveFile().
-        SetFilename(suggestedName).
-        AddFilter("M3U 播放列表", "*.m3u").
-        PromptForSingleSelection()
-    if err != nil {
-        return "", false, err
-    }
-    if path == "" {
-        return "", true, nil
-    }
-    if err := os.WriteFile(path, content, 0o644); err != nil {
-        return "", false, err
-    }
-    return path, false, nil
-}
-```
+前端不自己落盘，只把链接交出去：
 
-- 空路径 = 取消。
-- 对话框从 HTTP handler 的 goroutine 调 `PromptForSingleSelection`，Wails 会派发到主线程；不附窗口，作为应用级模态。
-- 平台只有 macOS/Windows，两边 Wails 都有这个对话框，不写 stub。
+- 行内「下载」打开一个 Dialog，显示完整 URL，提供「复制链接」和「在浏览器打开」。
+- 打开时检测 Wails（`window.chrome?.webview` 或 `window.webkit?.messageHandlers?.external`）：是就用 `Browser.OpenURL` 交给系统浏览器，不是就用 `window.open(url, '_blank')`。浏览器按 `Content-Disposition` 下载。
+- 链接是固定的；更新订阅后同一个地址返回新集数，也可以直接填进播放器当订阅源。
 
 ### 5.7 前端
 
@@ -343,7 +321,7 @@ func (Saver) Save(suggestedName string, content []byte) (string, bool, error) {
 - 数据走 SWR：key `/api/fengbao/subscriptions`，fetcher 用 `silent: true`，失败在页面里显示错误和「重试」。
 - 添加：`request` silent，失败在输入框下方就地显示；成功后清空输入、`mutate`。
 - 更新：POST refresh，行内按钮转圈；失败用默认 toast（没有就地位置）。
-- 下载：POST download，按钮转圈；成功后行下显示「已保存到 <path>」4 秒；取消不提示；失败默认 toast。
+- 下载：打开 Dialog，展示 `http://127.0.0.1:12138/api/fengbao/subscriptions/<id>/playlist.m3u`；「复制链接」用 Wails Clipboard，失败退回 `navigator.clipboard`；「在浏览器打开」按环境调 `Browser.OpenURL` 或 `window.open`。下载本身由浏览器完成，页面不做 Blob。
 - 编辑：Dialog 改名称/链接；链接变了提示会重新解析；保存中禁用；错误显示在 Dialog 里；成功后关闭并 `mutate`。
 - 删除：Dialog 确认，说明只删本机记录；成功后 `mutate`。
 - 加载：首次显示 2–3 行 Skeleton；空列表显示引导文案。
@@ -357,8 +335,7 @@ func (Saver) Save(suggestedName string, content []byte) (string, bool, error) {
 
 - 同一个 `remotehttp.Fetcher` 给 fengbao 和 subscription 用。
 - 存储路径 `os.UserConfigDir()` + `Unfurl/subscriptions.json`；取不到配置目录时退回 `os.TempDir()` 并打日志。
-- `filesaver.New()`。
-- `subscription.New(source, store, saver, httpBaseURL)`。
+- `subscription.New(source, store, httpBaseURL)`。
 - `api.Deps` 加 `Subscriptions`。
 
 `remoteplaylist` → `remotehttp` 的改名同步改 `main.go`、`api/fengbao_test.go` 的 import 和注释；行为不变。
@@ -378,7 +355,7 @@ usecase：
 - 更新：只改名不抓页面；换链接重新解析；解析失败不改旧数据。
 - 刷新：集数增加；失败保留旧集数。
 - 导出：`#EXTM3U`、无 logo、无 `group-title`、URL 编码、结尾换行。
-- 下载：保存成功、取消、保存失败。
+- 下载端点：200、`audio/x-mpegurl`、`Content-Disposition` 带 UTF-8 文件名、body 和 `Export` 一致；不存在 404 JSON。
 
 repo：
 
@@ -389,8 +366,8 @@ repo：
 
 api：
 
-- 每个端点的成功和主要错误码（bad url / duplicate / not found / invalid page / save failed）。
-- 协议登记表和实际路由一致；下载返回 path。
+- 每个端点的成功和主要错误码（bad url / duplicate / not found / invalid page）。
+- 协议登记表和实际路由一致；下载端点用 raw 探针，失败仍按 JSON 信封。
 - `go test ./api`。
 
 前端：
@@ -408,7 +385,8 @@ api：
 - 下载的 m3u 只在本机有效，播放时必须开着 Unfurl；关掉应用就播不了。
 - 分片直连源站；源站要求 Referer 以外的鉴权时仍会失败（沿用现有工具的限制）。
 - 更新是手动的；不点更新就下载，拿到的是上次的集数。
-- 保存对话框打开期间请求一直挂着，超过 5 分钟会超时；对话框本身不会自动关。
+- 下载链接由本机服务提供，必须开着 Unfurl；浏览器按 `Content-Disposition` 保存，Wails 里交给系统浏览器，普通浏览器里开新标签页。
+- 前端判断 Wails 用 `window.chrome?.webview` / `window.webkit?.messageHandlers?.external`；两个都没有时按普通浏览器处理。
 - 存储文件损坏时工具不可用，需要手动修；这是为了不覆盖用户数据。
 - 现有去广告规则不变；误删/漏删的风险沿用现有设计。
 
@@ -416,5 +394,5 @@ api：
 
 - Go 侧 HTML 遍历的具体函数拆分。
 - 页面解析失败时的具体文案。
-- 保存对话框的默认目录（现在不设置，沿用系统上次位置）。
+- 下载 Dialog 的文案和按钮顺序。
 - 前端行内操作按钮的图标和 tooltip 文案。
