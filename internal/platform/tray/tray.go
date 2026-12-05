@@ -1,14 +1,16 @@
-// Package tray owns the status bar item and the window lifecycle that makes
-// Unfurl a menu bar app: closing the window hides it, the process keeps
-// running, and quitting goes through the tray menu.
+// Package tray owns the status bar item and the window lifecycle that keeps
+// Unfurl running after its window closes: the close button hides the window,
+// the process stays alive, and the Dock icon or a left click on the tray icon
+// brings it back. Quitting goes through the tray menu or the application menu.
 package tray
 
 import (
 	"runtime"
-	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"local/unfurl/internal/platform/devtools"
 )
 
 // Setup registers the tray icon and menu, and turns the window close button
@@ -28,8 +30,6 @@ func Setup(app *application.App, window *application.WebviewWindow, icon, templa
 	}
 
 	// Left click brings the window forward; the menu is right-click only.
-	// The panel is non-activating, so Focus orders it front and makes it key
-	// without activating the app or changing the window level.
 	statusItem.OnClick(func() {
 		show(window)
 	})
@@ -38,11 +38,6 @@ func Setup(app *application.App, window *application.WebviewWindow, icon, templa
 	})
 
 	menu := app.NewMenu()
-	menu.Add("显示 Unfurl").OnClick(func(*application.Context) {
-		show(window)
-	})
-	addDeveloperToolsItem(menu, window)
-	menu.AddSeparator()
 	menu.Add("版本 " + appVersion()).SetEnabled(false)
 	menu.Add("退出 Unfurl").OnClick(func(*application.Context) {
 		app.Quit()
@@ -53,30 +48,22 @@ func Setup(app *application.App, window *application.WebviewWindow, icon, templa
 		hideWindow(window)
 		e.Cancel()
 	})
-
-	// Accessory apps are not activated by LaunchServices, so the window
-	// created at startup lands behind the active app. Focus it once when it
-	// first becomes visible; later shows are handled by show().
-	var startupFocus sync.Once
-	window.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
-		startupFocus.Do(func() {
-			window.Focus()
-		})
-	})
-
-	registerShortcuts(window)
 }
 
 // hideWindow 隐藏应用窗口，并关闭可能开着的独立 inspector 窗口。
 func hideWindow(window *application.WebviewWindow) {
-	hideDeveloperToolsWindow()
+	devtools.HideInspectorWindow()
 	window.Hide()
 }
 
-// show restores the window from hidden or minimised state. Without a Dock
-// icon the tray menu is the only way back, so a minimised window must be
-// unminimised before it can be focused.
+// show restores the window from hidden or minimised state. The Dock icon and
+// the tray icon both route here.
 func show(window *application.WebviewWindow) {
+	// Cmd+H hides the whole application. Unhide it on the main thread first
+	// or the window stays invisible no matter how it is ordered in.
+	application.InvokeSync(func() {
+		application.Get().Show()
+	})
 	if window.IsMinimised() {
 		window.UnMinimise()
 	}
@@ -89,5 +76,4 @@ func show(window *application.WebviewWindow) {
 		finishReveal(window)
 	}
 	window.Focus()
-	raiseDeveloperToolsWindow()
 }

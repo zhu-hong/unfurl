@@ -94,10 +94,7 @@ function ToolView({ tool, active }: ToolViewProps) {
 					<div className="flex size-9 items-center justify-center rounded-lg bg-muted">
 						<Icon className="size-4" />
 					</div>
-					<div>
-						<h1 className="text-lg font-semibold">{tool.name}</h1>
-						<p className="text-sm text-muted-foreground">{tool.description}</p>
-					</div>
+					<h1 className="text-lg font-semibold">{tool.name}</h1>
 				</div>
 				<Suspense
 					fallback={<p className="text-sm text-muted-foreground">加载中…</p>}

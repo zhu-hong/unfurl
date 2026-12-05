@@ -11,6 +11,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"local/unfurl/api"
+	"local/unfurl/internal/platform/appmenu"
 	"local/unfurl/internal/platform/devtools"
 	"local/unfurl/internal/platform/filesaver"
 	"local/unfurl/internal/platform/player"
@@ -76,10 +77,9 @@ func main() {
 			Handler: assetHandler,
 		},
 		Mac: application.MacOptions{
-			// Accessory keeps the app out of the Dock and the app switcher;
-			// the tray menu is the only entry point.
-			ActivationPolicy: application.ActivationPolicyAccessory,
-			// Closing the window hides it instead of ending the process.
+			// 普通应用：出现在 Dock、Cmd+Tab 和系统菜单栏里，托盘是第二个入口。
+			ActivationPolicy: application.ActivationPolicyRegular,
+			// 关闭窗口只隐藏，进程继续驻留托盘。
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 	})
@@ -93,11 +93,7 @@ func main() {
 		MinWidth:  780,
 		MinHeight: 580,
 		Mac: application.MacWindow{
-			WindowClass: application.MacWindowClassPanel,
-			PanelPreferences: application.MacPanelPreferences{
-				NonActivating:          true,
-				BecomesKeyOnlyIfNeeded: true,
-			},
+			// 标准 NSWindow：点击窗口会激活应用，交通灯和菜单栏都按普通应用走。
 			InvisibleTitleBarHeight: 50,
 			Backdrop:                application.MacBackdropTranslucent,
 			TitleBar:                application.MacTitleBarHiddenInset,
@@ -106,9 +102,11 @@ func main() {
 		URL:              "/",
 	})
 
-	// Install the app menu with a working "Toggle Developer Tools" (⌥⌘I).
-	// No-op in production builds and on non-macOS platforms.
-	devtools.Setup(app)
+	// 尽早打开 WebKit 的 inspector 开关。生产构建和非 macOS 平台是空实现。
+	devtools.Enable()
+
+	// 注册 macOS 系统菜单栏。Windows 没有全局菜单，这里是空实现。
+	appmenu.Setup(app)
 
 	// Register the tray icon, its menu, and the hide-on-close hook.
 	tray.Setup(app, mainWindow, trayIcon, trayTemplateIcon)

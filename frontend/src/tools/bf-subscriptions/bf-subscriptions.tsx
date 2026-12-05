@@ -449,10 +449,6 @@ export function BfSubscriptions() {
 						还没有订阅。把暴风资源详情页链接粘到上面。
 					</p>
 				)}
-
-				<p className="text-xs text-muted-foreground">
-					播放时 Unfurl 需要保持运行；同一个地址也能填进播放器当订阅源。
-				</p>
 			</div>
 
 			<Dialog

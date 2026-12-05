@@ -38,7 +38,7 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
 									return (
 										<CommandItem
 											key={tool.id}
-											value={`${tool.name} ${tool.description}`}
+											value={tool.name}
 											onSelect={() => {
 												onOpenChange(false)
 												void navigate({

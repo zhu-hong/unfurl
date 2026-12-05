@@ -15,10 +15,10 @@ package devtools
 //  3. [_inspector show], wait for the frontend, then [_inspector detach]
 //
 // Setup is split in two:
-//  - enable()           — sets 1+2 as early as possible (WebKit prefers these
+//  - Enable()           — sets 1+2 as early as possible (WebKit prefers these
 //    before the first page load; on some macOS versions a late write may not
 //    reach an already-loaded page).
-//  - toggle()           — the ⌥⌘I toggle: show or hide.
+//  - Toggle()           — the ⌥⌘I toggle: show or hide.
 //
 // Detach policy: the inspector is detached exactly ONCE (on its first open)
 // so the first appearance is guaranteed to be visible as a window. After
@@ -106,14 +106,9 @@ static NSWindow *findInspectorWindow(void) {
 	return nil;
 }
 
-// 把应用窗口和独立 inspector 窗口提到最前。只 orderFront，不改 level。
-// 应用窗口只在已可见时提升：延迟回调可能晚于用户关闭窗口，不能再把它
-// 重新显示出来，否则会绕过 Wails 的 Hidden 状态，关窗按钮又失效。
-static void raiseAppAndInspectorWindow(void) {
-	NSWindow *appWindow = appWebView != nil ? appWebView.window : nil;
-	if (appWindow != nil && appWindow.isVisible) {
-		[appWindow orderFrontRegardless];
-	}
+// 把独立 inspector 窗口提到最前。只 orderFront，不改 level；主窗口的前台化
+// 交给 Wails 的 Focus，这里不碰应用窗口。
+static void raiseInspectorWindow(void) {
 	NSWindow *inspectorWindow = findInspectorWindow();
 	if (inspectorWindow == nil) {
 		return;
@@ -142,7 +137,7 @@ static void raiseInspectorAfterContextMenu(int attempts) {
 		return;
 	}
 	if (findInspectorWindow() != nil) {
-		raiseAppAndInspectorWindow();
+		raiseInspectorWindow();
 		return;
 	}
 	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(100 * NSEC_PER_MSEC)),
@@ -183,13 +178,6 @@ static void installContextMenuObserver(void) {
 	}];
 }
 
-// 托盘把应用窗口带回前台时，如果 inspector 是独立窗口，一起提到最前。
-void wailsAppRaiseInspectorWindow(void) {
-	dispatch_async(dispatch_get_main_queue(), ^{
-		raiseAppAndInspectorWindow();
-	});
-}
-
 // inspector 是否 docked 在应用窗口里。读私有的 isAttached；不可用时按
 // 未附加处理，让窗口扫描决定。
 static BOOL inspectorIsAttached(id inspector) {
@@ -204,16 +192,16 @@ static BOOL inspectorIsAttached(id inspector) {
 	}
 }
 
-// show 之后提升窗口。独立窗口可能晚一个 runloop 才就绪，先提一次再补一次；
-// docked 模式没有独立窗口，只保留应用窗口在最前。
+// show 之后提升 inspector。独立窗口可能晚一个 runloop 才就绪，先提一次再
+// 补一次；docked 模式没有独立窗口，什么都不做。
 static void raiseInspectorAfterShow(id inspector) {
 	if (inspectorIsAttached(inspector)) {
 		return;
 	}
-	raiseAppAndInspectorWindow();
+	raiseInspectorWindow();
 	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(100 * NSEC_PER_MSEC)),
 		dispatch_get_main_queue(), ^{
-			raiseAppAndInspectorWindow();
+			raiseInspectorWindow();
 		});
 }
 
@@ -302,7 +290,7 @@ static void detachInspectorWhenReady(id inspector, int attempts) {
 			// detach 之后 inspector 才变成独立窗口，稍后再提一次。
 			dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(100 * NSEC_PER_MSEC)),
 				dispatch_get_main_queue(), ^{
-					raiseAppAndInspectorWindow();
+					raiseInspectorWindow();
 				});
 		}
 		return;
@@ -352,17 +340,12 @@ void wailsAppToggleWebInspector(void) {
 			return;
 		}
 
-		// 应用窗口先到最前。
-		if (appWebView != nil && appWebView.window != nil) {
-			[appWebView.window orderFrontRegardless];
-		}
-
 		SEL showSel = NSSelectorFromString(@"show");
 		if ([inspector respondsToSelector:showSel]) {
 			[inspector performSelector:showSel];
 		}
 
-		// 独立窗口把它也提到最前；docked 模式只保留应用窗口。
+		// 独立窗口把它提到最前；docked 模式没有独立窗口。
 		raiseInspectorAfterShow(inspector);
 
 		// Detach exactly once so the first open is guaranteed visible as a
@@ -376,29 +359,16 @@ void wailsAppToggleWebInspector(void) {
 */
 import "C"
 
-// enable sets inspectable + developerExtrasEnabled as early as
+// Enable sets inspectable + developerExtrasEnabled as early as
 // possible after the window is created. Call once at startup.
-func enable() {
+func Enable() {
 	C.wailsAppEnableDevTools()
 }
 
-// toggle shows or hides the WebKit inspector for the app's
-// webview. Call it from a menu item, accelerator, or bound Go method.
-func toggle() {
-	C.wailsAppToggleWebInspector()
-}
-
-// Toggle shows or hides the WebKit inspector. The tray menu calls it in dev
-// builds, where the hidden Dock icon also means no application menu bar and
-// therefore no View menu.
+// Toggle shows or hides the WebKit inspector. The View menu calls it in dev
+// builds.
 func Toggle() {
-	toggle()
-}
-
-// RaiseInspectorWindow 把已打开的独立 inspector 窗口和应用窗口一起提到最前。
-// docked 模式没有独立窗口，只提升应用窗口。
-func RaiseInspectorWindow() {
-	C.wailsAppRaiseInspectorWindow()
+	C.wailsAppToggleWebInspector()
 }
 
 // HideInspectorWindow 关闭应用窗口时一并隐藏已打开的 inspector。
