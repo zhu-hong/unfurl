@@ -1,4 +1,6 @@
 import {
+	Check,
+	Copy,
 	Download,
 	Loader2,
 	Pencil,
@@ -6,7 +8,7 @@ import {
 	RefreshCw,
 	Trash2,
 } from 'lucide-react'
-import { type ComponentProps, useState } from 'react'
+import { type ComponentProps, useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -20,6 +22,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { toast } from '@/components/ui/toast'
 import {
 	Tooltip,
 	TooltipContent,
@@ -46,18 +49,6 @@ function formatTime(value: string): string {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
 		date.getDate(),
 	)} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-// Wails 的 WebView 与普通浏览器要走不同的打开方式。这里只做能力检测，
-// 不 import 任何 Go 侧服务。
-function isWailsRuntime(): boolean {
-	const candidate = window as Window & {
-		chrome?: { webview?: unknown }
-		webkit?: { messageHandlers?: { external?: unknown } }
-	}
-	return Boolean(
-		candidate.chrome?.webview || candidate.webkit?.messageHandlers?.external,
-	)
 }
 
 function ActionButton({
@@ -88,9 +79,12 @@ function ActionButton({
 type RowProps = {
 	sub: Subscription
 	busy: boolean
+	refreshing: boolean
 	saving: boolean
+	copied: boolean
 	onRefresh: () => void
 	onDownload: () => void
+	onCopy: () => void
 	onEdit: () => void
 	onDelete: () => void
 }
@@ -98,9 +92,12 @@ type RowProps = {
 function SubscriptionRow({
 	sub,
 	busy,
+	refreshing,
 	saving,
+	copied,
 	onRefresh,
 	onDownload,
+	onCopy,
 	onEdit,
 	onDelete,
 }: RowProps) {
@@ -118,15 +115,15 @@ function SubscriptionRow({
 						</p>
 					</div>
 					<div className="flex shrink-0 gap-1">
-						<ActionButton label="更新" disabled={busy} onClick={onRefresh}>
-							<RefreshCw className={busy ? 'animate-spin' : undefined} />
+						<ActionButton label="下载" disabled={busy} onClick={onDownload}>
+							{saving ? <Loader2 className="animate-spin" /> : <Download />}
 						</ActionButton>
 						<ActionButton
-							label="下载"
-							disabled={busy || saving}
-							onClick={onDownload}
+							label={copied ? '已复制' : '复制下载链接'}
+							disabled={busy}
+							onClick={onCopy}
 						>
-							{saving ? <Loader2 className="animate-spin" /> : <Download />}
+							{copied ? <Check /> : <Copy />}
 						</ActionButton>
 						<ActionButton label="编辑" disabled={busy} onClick={onEdit}>
 							<Pencil />
@@ -138,7 +135,17 @@ function SubscriptionRow({
 				</div>
 				<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
 					<span>{sub.episodeCount} 个条目</span>
-					<span>更新于 {formatTime(sub.updatedAt)}</span>
+					<span className="flex items-center gap-1">
+						更新于 {formatTime(sub.updatedAt)}
+						<ActionButton
+							label="更新"
+							size="icon-xs"
+							disabled={busy}
+							onClick={onRefresh}
+						>
+							<RefreshCw className={refreshing ? 'animate-spin' : undefined} />
+						</ActionButton>
+					</span>
 				</div>
 			</CardContent>
 		</Card>
@@ -166,6 +173,24 @@ export function BfSubscriptions() {
 	const [deletingBusy, setDeletingBusy] = useState(false)
 
 	const [savingId, setSavingId] = useState<string | null>(null)
+	const [copiedId, setCopiedId] = useState<string | null>(null)
+	const copiedTimer = useRef<number | null>(null)
+
+	useEffect(() => {
+		return () => {
+			if (copiedTimer.current !== null) {
+				window.clearTimeout(copiedTimer.current)
+			}
+		}
+	}, [])
+
+	const markCopied = (id: string) => {
+		setCopiedId(id)
+		if (copiedTimer.current !== null) {
+			window.clearTimeout(copiedTimer.current)
+		}
+		copiedTimer.current = window.setTimeout(() => setCopiedId(null), 1500)
+	}
 
 	const add = async () => {
 		const trimmed = url.trim()
@@ -254,7 +279,7 @@ export function BfSubscriptions() {
 		if (savingId !== null || refreshingId !== null) {
 			return
 		}
-		if (!isWailsRuntime()) {
+		if (!hasWails) {
 			window.open(playlistUrl(sub.id), '_blank', 'noopener')
 			return
 		}
@@ -267,6 +292,30 @@ export function BfSubscriptions() {
 		} finally {
 			setSavingId(null)
 		}
+	}
+
+	const copyLink = async (sub: Subscription) => {
+		const link = playlistUrl(sub.id)
+		let copied = false
+		if (hasWails) {
+			try {
+				const { Clipboard } = await import('@wailsio/runtime')
+				await Clipboard.SetText(link)
+				copied = true
+			} catch (cause) {
+				console.warn('Wails 剪贴板写入失败，改用浏览器剪贴板', cause)
+			}
+		}
+		if (!copied) {
+			try {
+				await navigator.clipboard.writeText(link)
+			} catch (cause) {
+				console.error('复制 m3u 下载链接失败', cause)
+				toast.add({ type: 'error', title: '复制失败，请手动选中链接' })
+				return
+			}
+		}
+		markCopied(sub.id)
 	}
 
 	const listError = error instanceof Error ? error.message : null
@@ -332,9 +381,12 @@ export function BfSubscriptions() {
 								key={sub.id}
 								sub={sub}
 								busy={refreshingId !== null || savingId !== null}
+								refreshing={refreshingId === sub.id}
 								saving={savingId === sub.id}
+								copied={copiedId === sub.id}
 								onRefresh={() => void refresh(sub)}
 								onDownload={() => void download(sub)}
+								onCopy={() => void copyLink(sub)}
 								onEdit={() => openEdit(sub)}
 								onDelete={() => setDeleting(sub)}
 							/>

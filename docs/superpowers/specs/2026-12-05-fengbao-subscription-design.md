@@ -302,7 +302,7 @@ DTO：
 
 **普通浏览器里**：同一个按钮直接 `window.open` `GET /api/bf/subscriptions/:id/playlist.m3u`，浏览器按 `Content-Disposition` 保存，页面不做 Blob。
 
-环境判断：`window.chrome?.webview` 或 `window.webkit?.messageHandlers?.external` 为真时按 Wails 处理，否则按浏览器。两条路径共用 `Export` 的字节；raw 端点给浏览器，save 端点只给 Wails。下载链接固定，更新订阅后同一个地址返回新集数，也能直接填进播放器当订阅源。
+环境判断：用 `index.html` 注入的 `hasWails`；Wails 运行时 API（如 Clipboard）在 `hasWails` 里动态 import，浏览器走 `navigator.clipboard`。两条路径共用 `Export` 的字节；raw 端点给浏览器，save 端点只给 Wails。下载链接固定，更新订阅后同一个地址返回新集数，也能直接填进播放器当订阅源。
 
 ### 5.7 前端
 
@@ -314,8 +314,8 @@ DTO：
 ┌──────────────────────────────────────────────┐
 │ 背后 第二季                      27 个条目      │
 │ bfzy5.tv/index.php/vod/detail/id/161114.html │
-│ 更新于 2026-12-05 12:30                       │
-│                    [更新] [下载] [编辑] [删除]  │
+│                    [下载] [复制] [编辑] [删除] │
+│ 更新于 2026-12-05 12:30 [↻]                    │
 └──────────────────────────────────────────────┘
 
 Wails 里下载会弹系统保存对话框；浏览器里直接打开下载链接。播放时 Unfurl 需要保持运行。
@@ -323,8 +323,9 @@ Wails 里下载会弹系统保存对话框；浏览器里直接打开下载链�
 
 - 数据走 SWR：key `/api/bf/subscriptions`，fetcher 用 `silent: true`，失败在页面里显示错误和「重试」。
 - 添加：`request` silent，失败在输入框下方就地显示；成功后清空输入、`mutate`。
-- 更新：POST refresh，行内按钮转圈；失败用默认 toast（没有就地位置）。
+- 更新：按钮放在“更新于 …”那一行，POST refresh，行内按钮转圈；失败用默认 toast（没有就地位置）。
 - 下载：Wails 里 POST save，按钮转圈等原生对话框；浏览器里直接 `window.open` 下载链接。成功不弹 toast，取消不提示。
+- 复制：复制 `playlistUrl(id)`；Wails 里动态 import Clipboard，浏览器用 `navigator.clipboard`；成功时图标变 Check 1.5 秒，失败只弹 error toast。
 - 编辑：Dialog 改名称/链接；链接变了提示会重新解析；保存中禁用；错误显示在 Dialog 里；成功后关闭并 `mutate`。
 - 删除：Dialog 确认，说明只删本机记录；成功后 `mutate`。
 - 加载：首次显示 2–3 行 Skeleton；空列表显示引导文案。
@@ -391,7 +392,7 @@ api：
 - 分片直连源站；源站要求 Referer 以外的鉴权时仍会失败（沿用现有工具的限制）。
 - 更新是手动的；不点更新就下载，拿到的是上次的集数。
 - 浏览器下载链接由本机服务提供，必须开着 Unfurl；Wails 保存对话框打开期间请求一直挂着，超过 5 分钟会超时，对话框本身不会自动关。
-- 前端判断 Wails 用 `window.chrome?.webview` / `window.webkit?.messageHandlers?.external`；两个都没有时按普通浏览器处理。
+- 前端用 `index.html` 注入的 `hasWails` 判断环境；Wails 运行时 API 必须在 `hasWails` 里动态 import，并给浏览器兜底。
 - 存储文件损坏时工具不可用，需要手动修；这是为了不覆盖用户数据。
 - 现有去广告规则不变；误删/漏删的风险沿用现有设计。
 
