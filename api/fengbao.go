@@ -33,15 +33,6 @@ type analyseResponse struct {
 	Stats   statsDTO `json:"stats"`
 }
 
-type errorBody struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-type errorResponse struct {
-	Error errorBody `json:"error"`
-}
-
 // registerFengbaoRoutes mounts the ad-filter API. The player-facing playlist route
 // takes the source address as a query parameter, so no session has to be kept
 // between analysing a playlist and playing it. The CORS middleware only covers
@@ -84,8 +75,12 @@ func servePlaylist(deps Deps) gin.HandlerFunc {
 func openInPlayer(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var request openRequest
-		if err := c.ShouldBindJSON(&request); err != nil || request.URL == "" {
-			abortWithError(c, http.StatusBadRequest, "bad_url", "request body must be {\"url\": \"http(s)://...\"}")
+		if err := c.ShouldBindJSON(&request); err != nil {
+			abortWithError(c, http.StatusBadRequest, CodeBadRequest, "request body must be a JSON object")
+			return
+		}
+		if request.URL == "" {
+			abortWithError(c, http.StatusBadRequest, CodeFengbaoBadURL, "request body must be {\"url\": \"http(s)://...\"}")
 			return
 		}
 		if err := deps.Fengbao.Open(request.URL); err != nil {
@@ -116,20 +111,16 @@ func newStatsDTO(report hls.Report) statsDTO {
 func abortWithUsecaseError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, fengbao.ErrBadURL):
-		abortWithError(c, http.StatusBadRequest, "bad_url", err.Error())
+		abortWithError(c, http.StatusBadRequest, CodeFengbaoBadURL, err.Error())
 	case errors.Is(err, fengbao.ErrUpstream):
-		abortWithError(c, http.StatusBadGateway, "upstream_error", err.Error())
+		abortWithError(c, http.StatusBadGateway, CodeFengbaoUpstreamError, err.Error())
 	case errors.Is(err, fengbao.ErrInvalidPlaylist):
-		abortWithError(c, http.StatusUnprocessableEntity, "invalid_playlist", err.Error())
+		abortWithError(c, http.StatusUnprocessableEntity, CodeFengbaoInvalidPlaylist, err.Error())
 	case errors.Is(err, fengbao.ErrUnsupported):
-		abortWithError(c, http.StatusUnprocessableEntity, "unsupported", err.Error())
+		abortWithError(c, http.StatusUnprocessableEntity, CodeFengbaoUnsupported, err.Error())
 	case errors.Is(err, fengbao.ErrPlayerUnavailable):
-		abortWithError(c, http.StatusNotImplemented, "player_unavailable", err.Error())
+		abortWithError(c, http.StatusNotImplemented, CodeFengbaoPlayerUnavailable, err.Error())
 	default:
-		abortWithError(c, http.StatusInternalServerError, "internal_error", "unexpected error")
+		abortWithError(c, http.StatusInternalServerError, CodeInternal, "unexpected error")
 	}
-}
-
-func abortWithError(c *gin.Context, status int, code, message string) {
-	c.AbortWithStatusJSON(status, errorResponse{Error: errorBody{Code: code, Message: message}})
 }
