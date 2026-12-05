@@ -107,9 +107,12 @@ static NSWindow *findInspectorWindow(void) {
 }
 
 // 把应用窗口和独立 inspector 窗口提到最前。只 orderFront，不改 level。
+// 应用窗口只在已可见时提升：延迟回调可能晚于用户关闭窗口，不能再把它
+// 重新显示出来，否则会绕过 Wails 的 Hidden 状态，关窗按钮又失效。
 static void raiseAppAndInspectorWindow(void) {
-	if (appWebView != nil && appWebView.window != nil) {
-		[appWebView.window orderFrontRegardless];
+	NSWindow *appWindow = appWebView != nil ? appWebView.window : nil;
+	if (appWindow != nil && appWindow.isVisible) {
+		[appWindow orderFrontRegardless];
 	}
 	NSWindow *inspectorWindow = findInspectorWindow();
 	if (inspectorWindow == nil) {
@@ -117,6 +120,13 @@ static void raiseAppAndInspectorWindow(void) {
 	}
 	[inspectorWindow orderFrontRegardless];
 	[inspectorWindow makeKeyWindow];
+}
+
+// 托盘把应用窗口带回前台时，如果 inspector 是独立窗口，一起提到最前。
+void wailsAppRaiseInspectorWindow(void) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		raiseAppAndInspectorWindow();
+	});
 }
 
 // inspector 是否 docked 在应用窗口里。读私有的 isAttached；不可用时按
@@ -196,6 +206,24 @@ static BOOL inspectorIsVisible(id inspector) {
 	}
 }
 
+// 隐藏已经打开的 inspector。应用窗口关闭时调用，避免 inspector 窗口
+// 留在一个已经隐藏的 webview 上。
+static void hideInspectorIfVisible(id inspector) {
+	if (inspector == nil || !inspectorIsVisible(inspector)) {
+		return;
+	}
+	SEL hideSel = NSSelectorFromString(@"hide");
+	if ([inspector respondsToSelector:hideSel]) {
+		[inspector performSelector:hideSel];
+	}
+}
+
+void wailsAppHideInspectorWindow(void) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		hideInspectorIfVisible(cachedInspector);
+	});
+}
+
 // Poll isVisible (100ms interval, 5s cap) and detach once the inspector
 // frontend is up. Implemented as a static recursive function so every
 // dispatch_after receives a freshly-created block literal (copied to the
@@ -258,10 +286,7 @@ void wailsAppToggleWebInspector(void) {
 
 		// Toggle: hide it if it is already visible.
 		if (inspectorIsVisible(inspector)) {
-			SEL hideSel = NSSelectorFromString(@"hide");
-			if ([inspector respondsToSelector:hideSel]) {
-				[inspector performSelector:hideSel];
-			}
+			hideInspectorIfVisible(inspector);
 			return;
 		}
 
@@ -306,4 +331,15 @@ func toggle() {
 // therefore no View menu.
 func Toggle() {
 	toggle()
+}
+
+// RaiseInspectorWindow 把已打开的独立 inspector 窗口和应用窗口一起提到最前。
+// docked 模式没有独立窗口，只提升应用窗口。
+func RaiseInspectorWindow() {
+	C.wailsAppRaiseInspectorWindow()
+}
+
+// HideInspectorWindow 关闭应用窗口时一并隐藏已打开的 inspector。
+func HideInspectorWindow() {
+	C.wailsAppHideInspectorWindow()
 }

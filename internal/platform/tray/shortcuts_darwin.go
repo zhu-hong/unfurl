@@ -46,9 +46,10 @@ func registerShortcuts(window *application.WebviewWindow) {
 		})
 	}
 
-	// The close button hides the window; keep the keyboard path consistent.
+	// The close button hides the window and its inspector; keep the keyboard
+	// path consistent.
 	window.RegisterKeyBinding("Cmd+W", func(application.Window) {
-		window.Hide()
+		hideWindow(window)
 	})
 }
 

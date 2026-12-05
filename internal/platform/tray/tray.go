@@ -41,7 +41,7 @@ func Setup(app *application.App, window *application.WebviewWindow, icon, templa
 	menu.Add("显示 Unfurl").OnClick(func(*application.Context) {
 		show(window)
 	})
-	addDeveloperToolsItem(menu)
+	addDeveloperToolsItem(menu, window)
 	menu.AddSeparator()
 	menu.Add("版本 " + appVersion()).SetEnabled(false)
 	menu.Add("退出 Unfurl").OnClick(func(*application.Context) {
@@ -50,7 +50,7 @@ func Setup(app *application.App, window *application.WebviewWindow, icon, templa
 	statusItem.SetMenu(menu)
 
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		window.Hide()
+		hideWindow(window)
 		e.Cancel()
 	})
 
@@ -65,6 +65,12 @@ func Setup(app *application.App, window *application.WebviewWindow, icon, templa
 	})
 
 	registerShortcuts(window)
+}
+
+// hideWindow 隐藏应用窗口，并关闭可能开着的独立 inspector 窗口。
+func hideWindow(window *application.WebviewWindow) {
+	hideDeveloperToolsWindow()
+	window.Hide()
 }
 
 // show restores the window from hidden or minimised state. Without a Dock
@@ -83,4 +89,5 @@ func show(window *application.WebviewWindow) {
 		finishReveal(window)
 	}
 	window.Focus()
+	raiseDeveloperToolsWindow()
 }
