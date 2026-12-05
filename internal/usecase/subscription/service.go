@@ -92,7 +92,7 @@ func (s *Service) Add(ctx context.Context, pageURL string) (Subscription, error)
 	if err := validatePageURL(pageURL); err != nil {
 		return Subscription{}, err
 	}
-	if err := s.ensureUnique(pageURL, ""); err != nil {
+	if err := s.ensureUnique(pageURL); err != nil {
 		return Subscription{}, err
 	}
 	page, err := s.fetch(ctx, pageURL)
@@ -116,50 +116,6 @@ func (s *Service) Add(ctx context.Context, pageURL string) (Subscription, error)
 		Episodes:  page.Episodes,
 		CreatedAt: now,
 		UpdatedAt: now,
-	}
-	if err := s.store.Put(sub); err != nil {
-		return Subscription{}, err
-	}
-	return sub, nil
-}
-
-// Update renames a subscription and, when pageURL changes, re-fetches it. A
-// failure changes nothing.
-func (s *Service) Update(ctx context.Context, id, name, pageURL string) (Subscription, error) {
-	sub, ok, err := s.store.Get(id)
-	if err != nil {
-		return Subscription{}, err
-	}
-	if !ok {
-		return Subscription{}, ErrNotFound
-	}
-
-	name = strings.TrimSpace(name)
-	pageURL = strings.TrimSpace(pageURL)
-	changed := false
-
-	if pageURL != "" && pageURL != sub.URL {
-		if err := validatePageURL(pageURL); err != nil {
-			return Subscription{}, err
-		}
-		if err := s.ensureUnique(pageURL, id); err != nil {
-			return Subscription{}, err
-		}
-		page, err := s.fetch(ctx, pageURL)
-		if err != nil {
-			return Subscription{}, err
-		}
-		sub.URL = pageURL
-		sub.Episodes = page.Episodes
-		sub.UpdatedAt = time.Now()
-		changed = true
-	}
-	if name != "" && name != sub.Name {
-		sub.Name = name
-		changed = true
-	}
-	if !changed {
-		return sub, nil
 	}
 	if err := s.store.Put(sub); err != nil {
 		return Subscription{}, err
@@ -244,13 +200,13 @@ func (s *Service) fetch(ctx context.Context, pageURL string) (bfzy.Page, error) 
 }
 
 // ensureUnique rejects a page URL another subscription already uses.
-func (s *Service) ensureUnique(pageURL, exceptID string) error {
+func (s *Service) ensureUnique(pageURL string) error {
 	subs, err := s.store.List()
 	if err != nil {
 		return err
 	}
 	for _, sub := range subs {
-		if sub.ID != exceptID && sub.URL == pageURL {
+		if sub.URL == pageURL {
 			return ErrDuplicate
 		}
 	}

@@ -285,31 +285,6 @@ func TestCreateRejectsNonJSONBody(t *testing.T) {
 	}
 }
 
-func TestUpdateSubscription(t *testing.T) {
-	engine := newSubscriptionEngine(newTestSubscriptionService())
-	rec := doJSON(t, engine, http.MethodPatch, "/api/bf/subscriptions/probe", `{"name":"新名"}`)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	got := decodeSubscription(t, rec)
-	if got.Name != "新名" || got.EpisodeCount != 2 {
-		t.Fatalf("body = %+v", got)
-	}
-}
-
-func TestUpdateMissing(t *testing.T) {
-	engine := newSubscriptionEngine(newTestSubscriptionService())
-	rec := doJSON(t, engine, http.MethodPatch, "/api/bf/subscriptions/missing", `{"name":"新名"}`)
-
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d", rec.Code)
-	}
-	if got := decodeError(t, rec).Code; got != CodeSubscriptionNotFound {
-		t.Fatalf("code = %q, want %q", got, CodeSubscriptionNotFound)
-	}
-}
-
 func TestDeleteSubscription(t *testing.T) {
 	engine := newSubscriptionEngine(newTestSubscriptionService())
 	rec := doJSON(t, engine, http.MethodDelete, "/api/bf/subscriptions/probe", "")

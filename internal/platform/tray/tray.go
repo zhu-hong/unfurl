@@ -28,8 +28,8 @@ func Setup(app *application.App, window *application.WebviewWindow, icon, templa
 	}
 
 	// Left click brings the window forward; the menu is right-click only.
-	// Focus activates the app without changing the window level, so the
-	// window comes to the front but is not kept on top.
+	// The panel is non-activating, so Focus orders it front and makes it key
+	// without activating the app or changing the window level.
 	statusItem.OnClick(func() {
 		show(window)
 	})
@@ -55,7 +55,7 @@ func Setup(app *application.App, window *application.WebviewWindow, icon, templa
 	})
 
 	// Accessory apps are not activated by LaunchServices, so the window
-	// created at startup lands behind the active app. Activate it once when it
+	// created at startup lands behind the active app. Focus it once when it
 	// first becomes visible; later shows are handled by show().
 	var startupFocus sync.Once
 	window.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {

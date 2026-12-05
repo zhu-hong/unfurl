@@ -219,7 +219,6 @@ func New(source PageSource, store Store, saver FileSaver, baseURL string) *Servi
 
 - `List()`：透传存储。
 - `Add(ctx, pageURL)`：校验 http(s) → 抓页面 → `bfzy.Parse` → 查重（同一 URL 已存在返回 `ErrDuplicate`）→ 名称默认页面标题 → 生成 ID/时间 → `Put`。
-- `Update(ctx, id, name, pageURL)`：取旧记录；链接变了就重新抓、解析、查重；只改名就不抓；`updatedAt` 只在重新解析成功时更新；失败不改任何字段。
 - `Refresh(ctx, id)`：用存着的链接重新抓、解析，替换 episodes 和名称（页面标题非空时），更新 `updatedAt`；失败保留旧记录并返回错误。
 - `Delete(id)`：不存在返回 `ErrNotFound`。
 - `Export(id)`：用缓存的 episodes 生成 m3u，不发网络请求；文件名 `<名称>.m3u`，清洗非法字符。HTTP 下载端点和 Wails 保存都基于它。
@@ -257,14 +256,13 @@ HTTP 下载的错误仍是 404/500 的 JSON 信封；Wails 保存失败由 `File
 ```
 GET    /api/bf/subscriptions                 列表
 POST   /api/bf/subscriptions                 添加 {"url":"..."}
-PATCH  /api/bf/subscriptions/:id             改名/换链接 {"name":"...","url":"..."}
 DELETE /api/bf/subscriptions/:id             删除
 POST   /api/bf/subscriptions/:id/refresh     重新解析（集数和名称同步）
 POST   /api/bf/subscriptions/:id/save        Wails 原生保存 {"path":"..."}
 GET    /api/bf/subscriptions/:id/playlist.m3u 浏览器下载 m3u（非 JSON 成功响应）
 ```
 
-PATCH 保留给接口调用，页面不再暴露编辑入口；名称由刷新同步。
+页面不提供编辑入口；名称由刷新同步。
 
 DTO：
 
@@ -281,7 +279,7 @@ DTO：
 
 不返回 episodes 全文；列表够用，导出在后端做。
 
-- 添加成功 201；PATCH/refresh 200；DELETE 204。
+- 添加成功 201；refresh 200；DELETE 204。
 - 保存成功 200，返回 `{"path":"/Users/…/背后 第二季.m3u"}`；用户取消返回 `{"path":""}`，仍是 200；写失败 500 `subscription_save_failed`。
 - 浏览器下载成功 200，`Content-Type: audio/x-mpegurl`，`Content-Disposition: attachment; filename="subscription.m3u"; filename*=UTF-8''<编码后的剧名.m3u>`。文件内容就是 `Export` 的字节；带 `?inline=1` 时省略 `Content-Disposition`，给播放器直接取。错误路径仍是 JSON 信封，ID 不存在 404 `subscription_not_found`。这是继 `/api/bf/adblock/playlist` 之后第二个「成功非 JSON、失败仍 JSON」的端点，响应协议文档的例外列表要同步。
 - 错误码：

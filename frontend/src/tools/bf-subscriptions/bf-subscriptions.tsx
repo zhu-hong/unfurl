@@ -85,12 +85,9 @@ function formatTime(value: string): string {
 	)} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-// Wails 的 WebView 不能直接跳外链，交给系统浏览器；普通浏览器用 <a> 自己开。
+// 只在 Wails 里调用：WebView 不能直接跳外链，交给系统浏览器。
+// 普通浏览器由 <a target="_blank"> 自己开。
 async function openExternal(url: string) {
-	if (!hasWails) {
-		window.open(url, '_blank', 'noopener')
-		return
-	}
 	try {
 		const { Browser } = await import('@wailsio/runtime')
 		await Browser.OpenURL(url)

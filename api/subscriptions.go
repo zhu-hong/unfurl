@@ -12,9 +12,8 @@ import (
 	"local/unfurl/internal/usecase/subscription"
 )
 
-type subscriptionRequest struct {
-	URL  string `json:"url"`
-	Name string `json:"name"`
+type createSubscriptionRequest struct {
+	URL string `json:"url"`
 }
 
 type subscriptionDTO struct {
@@ -36,7 +35,6 @@ func registerSubscriptionRoutes(engine *gin.Engine, deps Deps) {
 	api := engine.Group("/api")
 	api.GET("/bf/subscriptions", listSubscriptions(deps))
 	api.POST("/bf/subscriptions", createSubscription(deps))
-	api.PATCH("/bf/subscriptions/:id", updateSubscription(deps))
 	api.DELETE("/bf/subscriptions/:id", deleteSubscription(deps))
 	api.POST("/bf/subscriptions/:id/refresh", refreshSubscription(deps))
 	api.POST("/bf/subscriptions/:id/save", saveSubscription(deps))
@@ -60,7 +58,7 @@ func listSubscriptions(deps Deps) gin.HandlerFunc {
 
 func createSubscription(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var request subscriptionRequest
+		var request createSubscriptionRequest
 		if err := c.ShouldBindJSON(&request); err != nil {
 			abortWithError(c, http.StatusBadRequest, CodeBadRequest, "request body must be a JSON object")
 			return
@@ -71,22 +69,6 @@ func createSubscription(deps Deps) gin.HandlerFunc {
 			return
 		}
 		c.JSON(http.StatusCreated, newSubscriptionDTO(sub))
-	}
-}
-
-func updateSubscription(deps Deps) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		var request subscriptionRequest
-		if err := c.ShouldBindJSON(&request); err != nil {
-			abortWithError(c, http.StatusBadRequest, CodeBadRequest, "request body must be a JSON object")
-			return
-		}
-		sub, err := deps.Subscriptions.Update(c.Request.Context(), c.Param("id"), request.Name, request.URL)
-		if err != nil {
-			abortWithSubscriptionError(c, err)
-			return
-		}
-		c.JSON(http.StatusOK, newSubscriptionDTO(sub))
 	}
 }
 

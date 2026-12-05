@@ -148,13 +148,6 @@ var apiEndpoints = []apiProbe{
 		status: http.StatusCreated,
 	},
 	{
-		method: http.MethodPatch,
-		path:   func(string) string { return "/api/bf/subscriptions/probe" },
-		route:  "/api/bf/subscriptions/:id",
-		body:   func(string) string { return `{"name":"probe"}` },
-		want:   "json",
-	},
-	{
 		method:      http.MethodPost,
 		path:        func(string) string { return "/api/bf/subscriptions/probe/refresh" },
 		route:       "/api/bf/subscriptions/:id/refresh",
