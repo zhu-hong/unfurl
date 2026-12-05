@@ -23,12 +23,3 @@ export function analyse(url: string): Promise<AnalyseResult> {
 		{ silent: true },
 	)
 }
-
-// openInIINA 没有可就地展示错误的位置，失败仍交给 request 弹 toast。
-export function openInIINA(url: string): Promise<void> {
-	return request<void>('/api/bf/adblock/open', {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ url }),
-	})
-}

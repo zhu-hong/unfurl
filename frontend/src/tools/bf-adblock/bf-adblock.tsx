@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
-import { type AnalyseResult, analyse as analyseSource, openInIINA } from './api'
+import { openInIINA } from '@/lib/player'
+import { type AnalyseResult, analyse as analyseSource } from './api'
 
 const isMac =
 	typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac')

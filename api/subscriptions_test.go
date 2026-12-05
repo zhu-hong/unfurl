@@ -492,3 +492,19 @@ func TestSaveMissing(t *testing.T) {
 		t.Fatalf("code = %q, want %q", got, CodeSubscriptionNotFound)
 	}
 }
+
+// 播放器拿到的地址不能带 attachment，否则可能被当成下载文件。
+func TestPlaylistInline(t *testing.T) {
+	engine := newSubscriptionEngine(newTestSubscriptionService())
+	rec := doJSON(t, engine, http.MethodGet, "/api/bf/subscriptions/probe/playlist.m3u?inline=1", "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Content-Disposition"); got != "" {
+		t.Fatalf("content-disposition = %q, want empty", got)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "audio/x-mpegurl" {
+		t.Fatalf("content-type = %q", got)
+	}
+}

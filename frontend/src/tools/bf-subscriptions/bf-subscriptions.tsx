@@ -3,7 +3,7 @@ import {
 	Copy,
 	Download,
 	Loader2,
-	Pencil,
+	Play,
 	Plus,
 	RefreshCw,
 	Trash2,
@@ -29,6 +29,7 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { openInIINA } from '@/lib/player'
 import {
 	addSubscription,
 	deleteSubscription,
@@ -37,8 +38,10 @@ import {
 	refreshSubscription,
 	type Subscription,
 	saveSubscription,
-	updateSubscription,
 } from './api'
+
+const isMac =
+	typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac')
 
 const relativeTime = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' })
 
@@ -128,11 +131,12 @@ type RowProps = {
 	busy: boolean
 	refreshing: boolean
 	saving: boolean
+	playing: boolean
 	copied: boolean
 	onRefresh: () => void
 	onDownload: () => void
 	onCopy: () => void
-	onEdit: () => void
+	onPlay: () => void
 	onDelete: () => void
 }
 
@@ -142,11 +146,12 @@ function SubscriptionRow({
 	busy,
 	refreshing,
 	saving,
+	playing,
 	copied,
 	onRefresh,
 	onDownload,
 	onCopy,
-	onEdit,
+	onPlay,
 	onDelete,
 }: RowProps) {
 	return (
@@ -180,9 +185,11 @@ function SubscriptionRow({
 						>
 							{copied ? <Check /> : <Copy />}
 						</ActionButton>
-						<ActionButton label="编辑" disabled={busy} onClick={onEdit}>
-							<Pencil />
-						</ActionButton>
+						{isMac ? (
+							<ActionButton label="播放" disabled={busy} onClick={onPlay}>
+								{playing ? <Loader2 className="animate-spin" /> : <Play />}
+							</ActionButton>
+						) : null}
 						<ActionButton label="删除" disabled={busy} onClick={onDelete}>
 							<Trash2 className="text-destructive" />
 						</ActionButton>
@@ -220,11 +227,7 @@ export function BfSubscriptions() {
 
 	const [refreshingId, setRefreshingId] = useState<string | null>(null)
 
-	const [editing, setEditing] = useState<Subscription | null>(null)
-	const [editName, setEditName] = useState('')
-	const [editURL, setEditURL] = useState('')
-	const [editError, setEditError] = useState<string | null>(null)
-	const [savingEdit, setSavingEdit] = useState(false)
+	const [playingId, setPlayingId] = useState<string | null>(null)
 
 	const [deleting, setDeleting] = useState<Subscription | null>(null)
 	const [deletingBusy, setDeletingBusy] = useState(false)
@@ -275,7 +278,7 @@ export function BfSubscriptions() {
 	}
 
 	const refresh = async (sub: Subscription) => {
-		if (refreshingId !== null || savingId !== null) {
+		if (refreshingId !== null || savingId !== null || playingId !== null) {
 			return
 		}
 		setRefreshingId(sub.id)
@@ -287,37 +290,6 @@ export function BfSubscriptions() {
 			console.error('刷新订阅失败', cause)
 		} finally {
 			setRefreshingId(null)
-		}
-	}
-
-	const openEdit = (sub: Subscription) => {
-		setEditing(sub)
-		setEditName(sub.name)
-		setEditURL(sub.url)
-		setEditError(null)
-	}
-
-	const saveEdit = async () => {
-		if (!editing || savingEdit) {
-			return
-		}
-		const name = editName.trim()
-		const pageURL = editURL.trim()
-		if (!name || !pageURL) {
-			setEditError('名称和链接都不能为空')
-			return
-		}
-		setSavingEdit(true)
-		setEditError(null)
-		try {
-			await updateSubscription(editing.id, { name, url: pageURL })
-			setEditing(null)
-			await mutate()
-		} catch (cause) {
-			console.error('保存订阅失败', cause)
-			setEditError(cause instanceof Error ? cause.message : '保存失败')
-		} finally {
-			setSavingEdit(false)
 		}
 	}
 
@@ -339,7 +311,7 @@ export function BfSubscriptions() {
 	}
 
 	const download = async (sub: Subscription) => {
-		if (savingId !== null || refreshingId !== null) {
+		if (savingId !== null || refreshingId !== null || playingId !== null) {
 			return
 		}
 		if (!hasWails) {
@@ -379,6 +351,20 @@ export function BfSubscriptions() {
 			}
 		}
 		markCopied(sub.id)
+	}
+
+	const play = async (sub: Subscription) => {
+		if (playingId !== null || refreshingId !== null || savingId !== null) {
+			return
+		}
+		setPlayingId(sub.id)
+		try {
+			await openInIINA(playlistUrl(sub.id, true))
+		} catch (cause) {
+			console.error('打开 IINA 失败', cause)
+		} finally {
+			setPlayingId(null)
+		}
 	}
 
 	const listError = error instanceof Error ? error.message : null
@@ -444,14 +430,19 @@ export function BfSubscriptions() {
 								key={sub.id}
 								sub={sub}
 								now={now}
-								busy={refreshingId !== null || savingId !== null}
+								busy={
+									refreshingId !== null ||
+									savingId !== null ||
+									playingId !== null
+								}
 								refreshing={refreshingId === sub.id}
 								saving={savingId === sub.id}
+								playing={playingId === sub.id}
 								copied={copiedId === sub.id}
 								onRefresh={() => void refresh(sub)}
 								onDownload={() => void download(sub)}
 								onCopy={() => void copyLink(sub)}
-								onEdit={() => openEdit(sub)}
+								onPlay={() => void play(sub)}
 								onDelete={() => setDeleting(sub)}
 							/>
 						))}
@@ -466,66 +457,6 @@ export function BfSubscriptions() {
 					播放时 Unfurl 需要保持运行；同一个地址也能填进播放器当订阅源。
 				</p>
 			</div>
-
-			<Dialog
-				open={editing !== null}
-				onOpenChange={(open) => {
-					if (!open) {
-						setEditing(null)
-					}
-				}}
-			>
-				<DialogContent className="sm:max-w-md">
-					<DialogHeader>
-						<DialogTitle>编辑订阅</DialogTitle>
-						<DialogDescription>
-							改链接会重新抓取页面；只改名称不会。
-						</DialogDescription>
-					</DialogHeader>
-					<div className="flex flex-col gap-3">
-						<label className="flex flex-col gap-1.5 text-sm">
-							<span className="font-medium">名称</span>
-							<Input
-								value={editName}
-								onChange={(event) => setEditName(event.target.value)}
-								disabled={savingEdit}
-								aria-label="订阅名称"
-							/>
-						</label>
-						<label className="flex flex-col gap-1.5 text-sm">
-							<span className="font-medium">详情页链接</span>
-							<Input
-								value={editURL}
-								onChange={(event) => setEditURL(event.target.value)}
-								disabled={savingEdit}
-								spellCheck={false}
-								aria-label="详情页链接"
-							/>
-						</label>
-						{editError ? (
-							<p className="text-sm text-destructive" role="alert">
-								{editError}
-							</p>
-						) : null}
-					</div>
-					<DialogFooter>
-						<Button
-							variant="outline"
-							disabled={savingEdit}
-							onClick={() => setEditing(null)}
-						>
-							取消
-						</Button>
-						<Button
-							disabled={savingEdit || !editName.trim() || !editURL.trim()}
-							onClick={() => void saveEdit()}
-						>
-							{savingEdit ? <Loader2 className="animate-spin" /> : null}
-							保存
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
 
 			<Dialog
 				open={deleting !== null}

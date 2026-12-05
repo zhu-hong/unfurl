@@ -30,22 +30,6 @@ export function addSubscription(url: string): Promise<Subscription> {
 	)
 }
 
-// updateSubscription 的错误显示在编辑对话框里。
-export function updateSubscription(
-	id: string,
-	input: { name?: string; url?: string },
-): Promise<Subscription> {
-	return request<Subscription>(
-		`${BASE}/${encodeURIComponent(id)}`,
-		{
-			method: 'PATCH',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(input),
-		},
-		{ silent: true },
-	)
-}
-
 export function deleteSubscription(id: string): Promise<void> {
 	return request<void>(`${BASE}/${encodeURIComponent(id)}`, {
 		method: 'DELETE',
@@ -68,8 +52,9 @@ export function refreshSubscription(id: string): Promise<Subscription> {
 	})
 }
 
-// playlistUrl 固定指向 m3u 数据流。浏览器按 Content-Disposition 保存；
-// 它也能直接填进播放器当订阅源。
-export function playlistUrl(id: string): string {
-	return `${API_BASE}${BASE}/${encodeURIComponent(id)}/playlist.m3u`
+// playlistUrl 固定指向 m3u 数据流。inline 给播放器用，不带 attachment；
+// 默认给浏览器下载，按 Content-Disposition 保存。
+export function playlistUrl(id: string, inline = false): string {
+	const base = `${API_BASE}${BASE}/${encodeURIComponent(id)}/playlist.m3u`
+	return inline ? `${base}?inline=1` : base
 }

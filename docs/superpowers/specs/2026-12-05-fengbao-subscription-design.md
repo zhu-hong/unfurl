@@ -7,7 +7,7 @@
 
 现有「暴风资源去广告」只处理单集 m3u8：贴一个地址，过滤广告，交给 IINA。追剧时每集都要手动贴一次，也记不住看到哪了。
 
-新工具解决这一段：贴**暴风资源详情页链接**，把它整理成一份 m3u。一条一集，名字照抄页面（`第01集`、`20260905第1期`……），地址指向本机过滤接口，播放时自动去广告。订阅存在本机，之后可以更新（追新集）、改名、删除、下载 m3u。
+新工具解决这一段：贴**暴风资源详情页链接**，把它整理成一份 m3u。一条一集，名字照抄页面（`第01集`、`20260905第1期`……），地址指向本机过滤接口，播放时自动去广告。订阅存在本机，之后可以更新（追新集，名称随页面标题同步）、删除、下载 m3u。
 
 已确认：页面链接由用户提供，工具负责解析；一集一个条目；不要 logo；下载的 m3u 指向本机过滤接口，播放时 Unfurl 要开着。
 
@@ -220,7 +220,7 @@ func New(source PageSource, store Store, saver FileSaver, baseURL string) *Servi
 - `List()`：透传存储。
 - `Add(ctx, pageURL)`：校验 http(s) → 抓页面 → `bfzy.Parse` → 查重（同一 URL 已存在返回 `ErrDuplicate`）→ 名称默认页面标题 → 生成 ID/时间 → `Put`。
 - `Update(ctx, id, name, pageURL)`：取旧记录；链接变了就重新抓、解析、查重；只改名就不抓；`updatedAt` 只在重新解析成功时更新；失败不改任何字段。
-- `Refresh(ctx, id)`：用存着的链接重新抓、解析，替换 episodes 和 `updatedAt`；名称不变；失败保留旧集数并返回错误。
+- `Refresh(ctx, id)`：用存着的链接重新抓、解析，替换 episodes 和名称（页面标题非空时），更新 `updatedAt`；失败保留旧记录并返回错误。
 - `Delete(id)`：不存在返回 `ErrNotFound`。
 - `Export(id)`：用缓存的 episodes 生成 m3u，不发网络请求；文件名 `<名称>.m3u`，清洗非法字符。HTTP 下载端点和 Wails 保存都基于它。
 - `Download(id)`：只在 Wails 里调用，`Export` 后交给 `FileSaver`；取消不算错误，写失败包成 `ErrSaveFailed`。
@@ -259,10 +259,12 @@ GET    /api/bf/subscriptions                 列表
 POST   /api/bf/subscriptions                 添加 {"url":"..."}
 PATCH  /api/bf/subscriptions/:id             改名/换链接 {"name":"...","url":"..."}
 DELETE /api/bf/subscriptions/:id             删除
-POST   /api/bf/subscriptions/:id/refresh     重新解析
+POST   /api/bf/subscriptions/:id/refresh     重新解析（集数和名称同步）
 POST   /api/bf/subscriptions/:id/save        Wails 原生保存 {"path":"..."}
 GET    /api/bf/subscriptions/:id/playlist.m3u 浏览器下载 m3u（非 JSON 成功响应）
 ```
+
+PATCH 保留给接口调用，页面不再暴露编辑入口；名称由刷新同步。
 
 DTO：
 
@@ -281,7 +283,7 @@ DTO：
 
 - 添加成功 201；PATCH/refresh 200；DELETE 204。
 - 保存成功 200，返回 `{"path":"/Users/…/背后 第二季.m3u"}`；用户取消返回 `{"path":""}`，仍是 200；写失败 500 `subscription_save_failed`。
-- 浏览器下载成功 200，`Content-Type: audio/x-mpegurl`，`Content-Disposition: attachment; filename="subscription.m3u"; filename*=UTF-8''<编码后的剧名.m3u>`。文件内容就是 `Export` 的字节；错误路径仍是 JSON 信封，ID 不存在 404 `subscription_not_found`。这是继 `/api/bf/adblock/playlist` 之后第二个「成功非 JSON、失败仍 JSON」的端点，响应协议文档的例外列表要同步。
+- 浏览器下载成功 200，`Content-Type: audio/x-mpegurl`，`Content-Disposition: attachment; filename="subscription.m3u"; filename*=UTF-8''<编码后的剧名.m3u>`。文件内容就是 `Export` 的字节；带 `?inline=1` 时省略 `Content-Disposition`，给播放器直接取。错误路径仍是 JSON 信封，ID 不存在 404 `subscription_not_found`。这是继 `/api/bf/adblock/playlist` 之后第二个「成功非 JSON、失败仍 JSON」的端点，响应协议文档的例外列表要同步。
 - 错误码：
 
 | code | 状态 | 场景 |
@@ -302,7 +304,7 @@ DTO：
 
 **普通浏览器里**：同一个按钮直接 `window.open` `GET /api/bf/subscriptions/:id/playlist.m3u`，浏览器按 `Content-Disposition` 保存，页面不做 Blob。
 
-环境判断：用 `index.html` 注入的 `hasWails`；Wails 运行时 API（如 Clipboard）在 `hasWails` 里动态 import，浏览器走 `navigator.clipboard`。两条路径共用 `Export` 的字节；raw 端点给浏览器，save 端点只给 Wails。下载链接固定，更新订阅后同一个地址返回新集数，也能直接填进播放器当订阅源。
+环境判断：用 `index.html` 注入的 `hasWails`；Wails 运行时 API（如 Clipboard）在 `hasWails` 里动态 import，浏览器走 `navigator.clipboard`。两条路径共用 `Export` 的字节；raw 端点给浏览器（`?inline=1` 给播放器），save 端点只给 Wails。下载链接固定，更新订阅后同一个地址返回新集数，也能直接填进播放器当订阅源。
 
 ### 5.7 前端
 
@@ -313,7 +315,7 @@ DTO：
 
 ┌──────────────────────────────────────────────┐
 │ 背后 第二季（标题可点，进详情页）  27 个条目    │
-│                    [下载] [复制] [编辑] [删除] │
+│                    [下载] [复制] [播放] [删除] │
 │ 上次抓取 3 分钟前 [↻]                         │
 └──────────────────────────────────────────────┘
 
@@ -322,11 +324,12 @@ Wails 里下载会弹系统保存对话框；浏览器里直接打开下载链�
 
 - 数据走 SWR：key `/api/bf/subscriptions`，fetcher 用 `silent: true`，失败在页面里显示错误和「重试」。
 - 添加：`request` silent，失败在输入框下方就地显示；成功后清空输入、`mutate`。
-- 更新：按钮放在“上次抓取 …”那一行，POST refresh，行内按钮转圈；失败用默认 toast（没有就地位置）。
+- 更新：按钮放在“上次抓取 …”那一行，POST refresh，行内按钮转圈；成功后集数、名称和上次抓取时间一起刷新，失败用默认 toast（没有就地位置）。
 - 下载：Wails 里 POST save，按钮转圈等原生对话框；浏览器里直接 `window.open` 下载链接。成功不弹 toast，取消不提示。
 - 复制：复制 `playlistUrl(id)`；Wails 里动态 import Clipboard，浏览器用 `navigator.clipboard`；成功时图标变 Check 1.5 秒，失败只弹 error toast。
 - 标题是详情页链接：浏览器里 `<a target="_blank">` 开新标签页；Wails 里 `preventDefault` 后动态 import `Browser.OpenURL` 交给系统浏览器，失败弹 error toast。
-- 编辑：Dialog 改名称/链接；链接变了提示会重新解析；保存中禁用；错误显示在 Dialog 里；成功后关闭并 `mutate`。
+- 播放：仅 macOS 显示。POST `/api/bf/adblock/open`，把 `playlistUrl(id, true)`（不带 attachment）交给 IINA；按钮转圈，失败弹 error toast。Windows 和普通浏览器里不出现这个按钮。
+- 删除：Dialog 确认，说明只删本机记录；成功后 `mutate()`。
 - 删除：Dialog 确认，说明只删本机记录；成功后 `mutate`。
 - 加载：首次显示 2–3 行 Skeleton；空列表显示引导文案。
 - 不弹成功 toast。请求期间按钮禁用、转圈。
@@ -357,8 +360,8 @@ domain：
 usecase：
 
 - 添加：解析、默认名称、去重、坏链接、上游错误、页面没有播放列表。
-- 更新：只改名不抓页面；换链接重新解析；解析失败不改旧数据。
-- 刷新：集数增加；失败保留旧集数。
+- 刷新：集数增加、名称同步页面标题；标题为空保留旧名；失败保留旧记录。
+- 播放：把 `playlistUrl(id, true)` 交给 IINA；失败返回错误，不影响订阅数据。inline 地址不返回 attachment。
 - 导出：`#EXTM3U`、无 logo、无 `group-title`、URL 编码、结尾换行。
 - 保存：成功、取消、写失败。
 - 浏览器下载端点：200、`audio/x-mpegurl`、`Content-Disposition` 带 UTF-8 文件名、body 和 `Export` 一致；不存在 404 JSON。
@@ -379,14 +382,14 @@ api：
 前端：
 
 - `pnpm typecheck`、`pnpm format`、`pnpm build`。
-- 手工：添加 `https://bfzy5.tv/index.php/vod/detail/id/161114.html`，看到 27 个条目；下载，检查文件里没有 logo、每条指向 `127.0.0.1:12138`；用 IINA 打开其中一集，确认广告被去掉；点更新，集数/时间变化；改名后下载文件名跟着变；删除后列表为空。
+- 手工：添加 `https://bfzy5.tv/index.php/vod/detail/id/161114.html`，看到 27 个条目；下载，检查文件里没有 logo、每条指向 `127.0.0.1:12138`；用 IINA 打开其中一集，确认广告被去掉；点更新，集数/名称/时间一起变化；点播放，IINA 打开 m3u；删除后列表为空。
 
 ## 7. 约束与已知风险
 
 - 解析绑定这套页面模板：`playlist wbox bfzym3u8` 或 `copy_bfzym3u8[]` 改结构就失效。错误会明确提示，旧数据保留。
 - 只取 `bfzym3u8` 一条线路；页面只有其他线路时添加失败。
 - 页面反爬：目前浏览器 UA + Referer 直接 200；以后要 cookie/验证码不处理。
-- 标题从 `<title>` 截取，可能带副标题；用户可以改名。
+- 名称从 `<title>` 截取，刷新时会跟着页面标题变；页面标题为空时保留旧名。标题只用于默认名称和下载文件名。
 - 页面不是 UTF-8 时标题/集名会乱码；当前只按 UTF-8。
 - 下载的 m3u 只在本机有效，播放时必须开着 Unfurl；关掉应用就播不了。
 - 分片直连源站；源站要求 Referer 以外的鉴权时仍会失败（沿用现有工具的限制）。

@@ -129,10 +129,13 @@ func serveSubscriptionPlaylist(deps Deps) gin.HandlerFunc {
 			abortWithSubscriptionError(c, err)
 			return
 		}
-		c.Header("Content-Disposition", fmt.Sprintf(
-			`attachment; filename="subscription.m3u"; filename*=UTF-8''%s`,
-			url.PathEscape(filename),
-		))
+		// inline=1 给播放器用：同一份 m3u，不带 attachment，避免被当成下载文件。
+		if c.Query("inline") != "1" {
+			c.Header("Content-Disposition", fmt.Sprintf(
+				`attachment; filename="subscription.m3u"; filename*=UTF-8''%s`,
+				url.PathEscape(filename),
+			))
+		}
 		c.Data(http.StatusOK, "audio/x-mpegurl", content)
 	}
 }

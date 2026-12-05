@@ -167,8 +167,8 @@ func (s *Service) Update(ctx context.Context, id, name, pageURL string) (Subscri
 	return sub, nil
 }
 
-// Refresh re-parses the stored page and replaces the episode list. The user's
-// name survives. A failure keeps the old episodes.
+// Refresh re-parses the stored page, replaces the episode list and syncs the
+// name from the page title. A failure keeps the old record.
 func (s *Service) Refresh(ctx context.Context, id string) (Subscription, error) {
 	sub, ok, err := s.store.Get(id)
 	if err != nil {
@@ -180,6 +180,9 @@ func (s *Service) Refresh(ctx context.Context, id string) (Subscription, error) 
 	page, err := s.fetch(ctx, sub.URL)
 	if err != nil {
 		return Subscription{}, err
+	}
+	if name := strings.TrimSpace(page.Title); name != "" {
+		sub.Name = name
 	}
 	sub.Episodes = page.Episodes
 	sub.UpdatedAt = time.Now()

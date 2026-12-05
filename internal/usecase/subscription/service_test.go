@@ -286,8 +286,8 @@ func TestUpdateFailureKeepsOldRecord(t *testing.T) {
 	}
 }
 
-func TestRefreshReplacesEpisodesKeepsName(t *testing.T) {
-	existing := oldSubscription("sub_1", "用户改名", "https://example.com/detail/1.html",
+func TestRefreshReplacesEpisodesAndName(t *testing.T) {
+	existing := oldSubscription("sub_1", "旧标题", "https://example.com/detail/1.html",
 		bfzy.Episode{Name: "旧集", URL: "https://cdn.example.com/old.m3u8"})
 	store := newFakeStore(existing)
 	src := &fakeSource{
@@ -299,14 +299,32 @@ func TestRefreshReplacesEpisodesKeepsName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
-	if got.Name != "用户改名" {
-		t.Fatalf("name = %q, want 用户改名", got.Name)
+	if got.Name != "页面标题" {
+		t.Fatalf("name = %q, want 页面标题", got.Name)
 	}
 	if len(got.Episodes) != 2 || got.Episodes[0].URL != "https://cdn.example.com/new.m3u8" {
 		t.Fatalf("episodes = %+v", got.Episodes)
 	}
 	if !got.UpdatedAt.After(existing.UpdatedAt) {
 		t.Fatalf("updatedAt did not advance")
+	}
+}
+
+func TestRefreshKeepsNameWhenPageTitleEmpty(t *testing.T) {
+	existing := oldSubscription("sub_1", "旧标题", "https://example.com/detail/1.html",
+		bfzy.Episode{Name: "旧集", URL: "https://cdn.example.com/old.m3u8"})
+	store := newFakeStore(existing)
+	src := &fakeSource{
+		body:  pageHTML("", "第1集$https://cdn.example.com/new.m3u8"),
+		final: mustURL(t, "https://example.com/detail/1.html"),
+	}
+
+	got, err := newService(src, store).Refresh(context.Background(), "sub_1")
+	if err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if got.Name != "旧标题" {
+		t.Fatalf("name = %q, want 旧标题", got.Name)
 	}
 }
 
@@ -320,8 +338,8 @@ func TestRefreshFailureKeepsEpisodes(t *testing.T) {
 	if !errors.Is(err, subscription.ErrUpstream) {
 		t.Fatalf("err = %v, want ErrUpstream", err)
 	}
-	if got := store.subs["sub_1"]; !slices.Equal(got.Episodes, existing.Episodes) {
-		t.Fatalf("episodes changed on failure: %+v", got.Episodes)
+	if got := store.subs["sub_1"]; got.Name != existing.Name || !slices.Equal(got.Episodes, existing.Episodes) {
+		t.Fatalf("record changed on failure: %+v", got)
 	}
 }
 
