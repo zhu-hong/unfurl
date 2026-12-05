@@ -3,6 +3,7 @@ import {
 	type ReactNode,
 	useContext,
 	useEffect,
+	useRef,
 	useState,
 } from 'react'
 
@@ -12,6 +13,15 @@ type Density = 'compact' | 'comfortable'
 const THEME_KEY = 'unfurl-theme'
 const DENSITY_KEY = 'unfurl-density'
 const DARK_QUERY = '(prefers-color-scheme: dark)'
+
+// View Transitions API 在旧 WebView 里没有，TS 的类型也未必覆盖，单独声明。
+type ViewTransitionDocument = Document & {
+	startViewTransition?: (callback: () => void) => { finished: Promise<void> }
+}
+
+function prefersReducedMotion(): boolean {
+	return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
 
 type Preferences = {
 	theme: Theme
@@ -58,13 +68,38 @@ function resolveTheme(theme: Theme): 'light' | 'dark' {
 export function PreferencesProvider({ children }: { children: ReactNode }) {
 	const [theme, setThemeState] = useState<Theme>(readTheme)
 	const [density, setDensityState] = useState<Density>(readDensity)
+	// 首帧直接换色，不播放切换动画。
+	const firstApply = useRef(true)
 
 	useEffect(() => {
 		const media = window.matchMedia(DARK_QUERY)
-		const apply = () => {
+
+		const applyDom = () => {
 			const next = resolveTheme(theme)
 			document.documentElement.classList.toggle('dark', next === 'dark')
 			document.documentElement.style.colorScheme = next
+		}
+
+		// 只有明暗真的变化才走斜切动画；首帧、点「跟随系统」但明暗没变、
+		// 浏览器不支持 View Transitions、开了减弱动态效果时都直接换色。
+		const apply = () => {
+			const next = resolveTheme(theme)
+			const current = document.documentElement.classList.contains('dark')
+				? 'dark'
+				: 'light'
+			const doc = document as ViewTransitionDocument
+			const canAnimate =
+				!firstApply.current &&
+				next !== current &&
+				!prefersReducedMotion() &&
+				typeof doc.startViewTransition === 'function'
+
+			firstApply.current = false
+			if (!canAnimate) {
+				applyDom()
+				return
+			}
+			doc.startViewTransition?.(applyDom)
 		}
 
 		apply()

@@ -164,3 +164,59 @@ html[data-sidebar-resizing="true"] [data-slot="sidebar-gap"],
 html[data-sidebar-resizing="true"] [data-slot="sidebar-container"] {
 	transition: none;
 }
+
+/* 主题切换：新主题沿斜边切进旧画面（View Transitions API）。
+   缓动用 easeOutQuint，起步快、收尾长，0.6s 比参考仓库的 0.7s expo-out
+   少一点急停。旧快照不动，只让新快照被裁切。
+   浏览器不支持 startViewTransition 或开了减弱动态效果时，preferences-provider
+   会跳过动画直接换色，这里的规则不生效。 */
+:root {
+	--theme-switch-duration: 0.6s;
+	--theme-switch-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+::view-transition-group(root) {
+	animation-duration: var(--theme-switch-duration);
+	animation-timing-function: var(--theme-switch-ease);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation-duration: var(--theme-switch-duration);
+	animation-timing-function: var(--theme-switch-ease);
+	animation-fill-mode: both;
+}
+
+::view-transition-old(root),
+.dark::view-transition-old(root) {
+	animation: none;
+	z-index: -1;
+}
+
+::view-transition-new(root) {
+	animation-name: theme-reveal-light;
+}
+
+.dark::view-transition-new(root) {
+	animation-name: theme-reveal-dark;
+}
+
+/* 切到深色：斜边从左上角擦过，深色向右下铺满 */
+@keyframes theme-reveal-dark {
+	from {
+		clip-path: polygon(50% -71%, -50% 71%, -50% 71%, 50% -71%);
+	}
+	to {
+		clip-path: polygon(50% -71%, -50% 71%, 50% 171%, 171% 50%);
+	}
+}
+
+/* 切到浅色：同一条斜边反向，浅色从右下铺回来 */
+@keyframes theme-reveal-light {
+	from {
+		clip-path: polygon(171% 50%, 50% 171%, 50% 171%, 171% 50%);
+	}
+	to {
+		clip-path: polygon(171% 50%, 50% 171%, -50% 71%, 50% -71%);
+	}
+}
