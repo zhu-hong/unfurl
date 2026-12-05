@@ -27,6 +27,22 @@ func (f *fakeSource) Fetch(context.Context, string) ([]byte, *url.URL, error) {
 	return f.body, f.final, f.err
 }
 
+type fakeSaver struct {
+	path      string
+	cancelled bool
+	err       error
+	name      string
+	content   []byte
+	calls     int
+}
+
+func (f *fakeSaver) Save(name string, content []byte) (string, bool, error) {
+	f.calls++
+	f.name = name
+	f.content = append([]byte(nil), content...)
+	return f.path, f.cancelled, f.err
+}
+
 type fakeStore struct {
 	subs map[string]subscription.Subscription
 	err  error
@@ -91,8 +107,12 @@ func pageHTML(title string, episodes ...string) []byte {
 	return []byte(builder.String())
 }
 
-func newService(src subscription.PageSource, store subscription.Store) *subscription.Service {
-	return subscription.New(src, store, testBaseURL+"/")
+func newService(src subscription.PageSource, store subscription.Store, savers ...subscription.FileSaver) *subscription.Service {
+	saver := subscription.FileSaver(&fakeSaver{})
+	if len(savers) > 0 {
+		saver = savers[0]
+	}
+	return subscription.New(src, store, saver, testBaseURL+"/")
 }
 
 func oldSubscription(id, name, pageURL string, episodes ...bfzy.Episode) subscription.Subscription {
@@ -366,5 +386,50 @@ func TestExportMissing(t *testing.T) {
 	_, _, err := newService(&fakeSource{}, newFakeStore()).Export("nope")
 	if !errors.Is(err, subscription.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDownloadSavesContent(t *testing.T) {
+	sub := oldSubscription("sub_1", "剧名", "https://example.com/detail/1.html",
+		bfzy.Episode{Name: "第一集", URL: "https://example.com/1.m3u8"})
+	saver := &fakeSaver{path: "/tmp/剧名.m3u"}
+
+	path, cancelled, err := newService(&fakeSource{}, newFakeStore(sub), saver).Download("sub_1")
+	if err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	if cancelled || path != "/tmp/剧名.m3u" {
+		t.Fatalf("path = %q, cancelled = %v", path, cancelled)
+	}
+	if saver.name != "剧名.m3u" {
+		t.Fatalf("suggested name = %q", saver.name)
+	}
+	if !strings.HasPrefix(string(saver.content), "#EXTM3U\n") {
+		t.Fatalf("content = %q", saver.content)
+	}
+}
+
+func TestDownloadCancel(t *testing.T) {
+	sub := oldSubscription("sub_1", "剧名", "https://example.com/detail/1.html",
+		bfzy.Episode{Name: "第一集", URL: "https://example.com/1.m3u8"})
+	saver := &fakeSaver{cancelled: true}
+
+	path, cancelled, err := newService(&fakeSource{}, newFakeStore(sub), saver).Download("sub_1")
+	if err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	if !cancelled || path != "" {
+		t.Fatalf("path = %q, cancelled = %v", path, cancelled)
+	}
+}
+
+func TestDownloadSaveFailure(t *testing.T) {
+	sub := oldSubscription("sub_1", "剧名", "https://example.com/detail/1.html",
+		bfzy.Episode{Name: "第一集", URL: "https://example.com/1.m3u8"})
+	saver := &fakeSaver{err: errors.New("disk full")}
+
+	_, _, err := newService(&fakeSource{}, newFakeStore(sub), saver).Download("sub_1")
+	if !errors.Is(err, subscription.ErrSaveFailed) {
+		t.Fatalf("err = %v, want ErrSaveFailed", err)
 	}
 }

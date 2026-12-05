@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"local/unfurl/api"
+	"local/unfurl/internal/platform/filesaver"
 	"local/unfurl/internal/platform/player"
 	"local/unfurl/internal/repo/remotehttp"
 	"local/unfurl/internal/repo/subscriptions"
@@ -94,6 +95,7 @@ func newTestSubscriptionService(t *testing.T) *subscription.Service {
 	return subscription.New(
 		remotehttp.New(remotehttp.NewClient(15*time.Second)),
 		subscriptions.NewStore(filepath.Join(t.TempDir(), "subscriptions.json")),
+		filesaver.New(),
 		"http://127.0.0.1:12138",
 	)
 }

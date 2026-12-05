@@ -12,6 +12,7 @@ import (
 
 	"local/unfurl/api"
 	"local/unfurl/internal/platform/devtools"
+	"local/unfurl/internal/platform/filesaver"
 	"local/unfurl/internal/platform/player"
 	"local/unfurl/internal/platform/tray"
 	"local/unfurl/internal/repo/remotehttp"
@@ -124,6 +125,7 @@ func main() {
 	subscriptionService := subscription.New(
 		remoteHTTP,
 		subscriptions.NewStore(subscriptionStorePath()),
+		filesaver.New(),
 		httpBaseURL,
 	)
 

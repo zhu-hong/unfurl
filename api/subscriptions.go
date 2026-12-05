@@ -26,6 +26,10 @@ type subscriptionDTO struct {
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
+type saveResponse struct {
+	Path string `json:"path"`
+}
+
 // registerSubscriptionRoutes mounts the detail-page subscriptions. The routes
 // are under /api/fengbao because they feed the same ad-filtered playlist.
 func registerSubscriptionRoutes(engine *gin.Engine, deps Deps) {
@@ -35,6 +39,7 @@ func registerSubscriptionRoutes(engine *gin.Engine, deps Deps) {
 	api.PATCH("/fengbao/subscriptions/:id", updateSubscription(deps))
 	api.DELETE("/fengbao/subscriptions/:id", deleteSubscription(deps))
 	api.POST("/fengbao/subscriptions/:id/refresh", refreshSubscription(deps))
+	api.POST("/fengbao/subscriptions/:id/save", saveSubscription(deps))
 	api.GET("/fengbao/subscriptions/:id/playlist.m3u", serveSubscriptionPlaylist(deps))
 }
 
@@ -106,6 +111,17 @@ func refreshSubscription(deps Deps) gin.HandlerFunc {
 	}
 }
 
+func saveSubscription(deps Deps) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		path, _, err := deps.Subscriptions.Download(c.Param("id"))
+		if err != nil {
+			abortWithSubscriptionError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, saveResponse{Path: path})
+	}
+}
+
 func serveSubscriptionPlaylist(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		content, filename, err := deps.Subscriptions.Export(c.Param("id"))
@@ -146,6 +162,8 @@ func abortWithSubscriptionError(c *gin.Context, err error) {
 		abortWithError(c, http.StatusBadGateway, CodeSubscriptionUpstream, "打开页面失败，请检查链接或稍后重试")
 	case errors.Is(err, subscription.ErrInvalidPage):
 		abortWithError(c, http.StatusUnprocessableEntity, CodeSubscriptionInvalidPage, "页面里没有找到暴风资源的播放列表")
+	case errors.Is(err, subscription.ErrSaveFailed):
+		abortWithError(c, http.StatusInternalServerError, CodeSubscriptionSaveFailed, "保存文件失败")
 	default:
 		abortWithError(c, http.StatusInternalServerError, CodeInternal, "订阅数据读写失败，请检查本机订阅文件后重启")
 	}

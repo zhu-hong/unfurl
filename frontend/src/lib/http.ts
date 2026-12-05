@@ -11,6 +11,8 @@ type ErrorPayload = {
 export type RequestOptions = {
 	// silent 表示调用方自己就地展示错误，request 不再弹 error toast。
 	silent?: boolean
+	// timeoutMs 覆盖默认超时；Wails 的保存对话框可能要让用户选很久。
+	timeoutMs?: number
 }
 
 // ApiError 是所有端点调用唯一会抛的错误类型。code 是响应协议里的稳定分支键，
@@ -49,7 +51,8 @@ export async function request<T>(
 ): Promise<T> {
 	const silent = options?.silent ?? false
 	const controller = new AbortController()
-	const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+	const timeoutMs = options?.timeoutMs ?? REQUEST_TIMEOUT_MS
+	const timer = setTimeout(() => controller.abort(), timeoutMs)
 
 	let response: Response
 	try {

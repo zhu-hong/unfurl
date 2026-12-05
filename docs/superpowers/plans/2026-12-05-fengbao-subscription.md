@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-05-fengbao-subscription-design.md`
 
-> **实施改定（2026-12-05，用户要求）**：下载从原生保存对话框改为 `GET /api/fengbao/subscriptions/:id/playlist.m3u` 数据流链接，前端只把链接交给系统浏览器或新标签页。`internal/platform/filesaver` 已删除，Task 5 取消；Task 6 的下载探针改为 `want=raw`；Task 8 用下载 Dialog 展示链接；`http.ts` 不再需要 `timeoutMs`。设计文档已同步。
+> **实施改定（2026-12-05，用户要求）**：下载最终是双路径：Wails 里 `POST /api/fengbao/subscriptions/:id/save` 走原生保存对话框，非 Wails 直接打开 `GET .../playlist.m3u`。`internal/platform/filesaver` 保留；下载 Dialog 删除；`http.ts` 加 `timeoutMs`（保存用 5 分钟）。Task 6 的探针以 save（JSON）和 playlist.m3u（raw）两个为准。以设计文档 §4.3/§5.6 为准。
 
 ## Global Constraints
 

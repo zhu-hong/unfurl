@@ -52,6 +52,16 @@ export function deleteSubscription(id: string): Promise<void> {
 	})
 }
 
+// saveSubscription 只在 Wails 里调用：服务端弹原生保存对话框并写文件。
+// 普通浏览器直接用 playlistUrl 打开下载链接，不走这个端点。
+export function saveSubscription(id: string): Promise<{ path: string }> {
+	return request<{ path: string }>(
+		`${BASE}/${encodeURIComponent(id)}/save`,
+		{ method: 'POST' },
+		{ timeoutMs: 5 * 60_000 },
+	)
+}
+
 export function refreshSubscription(id: string): Promise<Subscription> {
 	return request<Subscription>(`${BASE}/${encodeURIComponent(id)}/refresh`, {
 		method: 'POST',

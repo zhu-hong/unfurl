@@ -162,6 +162,13 @@ var apiEndpoints = []apiProbe{
 		failurePath: "/api/fengbao/subscriptions/missing/refresh",
 	},
 	{
+		method:      http.MethodPost,
+		path:        func(string) string { return "/api/fengbao/subscriptions/probe/save" },
+		route:       "/api/fengbao/subscriptions/:id/save",
+		want:        "json",
+		failurePath: "/api/fengbao/subscriptions/missing/save",
+	},
+	{
 		method:      http.MethodGet,
 		path:        func(string) string { return "/api/fengbao/subscriptions/probe/playlist.m3u" },
 		route:       "/api/fengbao/subscriptions/:id/playlist.m3u",
@@ -326,6 +333,7 @@ var protocolCodes = []string{
 	CodeSubscriptionNotFound,
 	CodeSubscriptionUpstream,
 	CodeSubscriptionInvalidPage,
+	CodeSubscriptionSaveFailed,
 	CodeInternal,
 }
 
@@ -347,11 +355,19 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 	subscriptionUpstreamEngine := newSubscriptionEngine(subscription.New(
 		&fakePageSource{err: errors.New("boom")},
 		newMemoryStore(),
+		&fakeSaver{},
 		"http://127.0.0.1:12138",
 	))
 	subscriptionInvalidEngine := newSubscriptionEngine(subscription.New(
 		&fakePageSource{body: []byte(`<html><body>no playlist</body></html>`), final: mustParseURL()},
 		newMemoryStore(),
+		&fakeSaver{},
+		"http://127.0.0.1:12138",
+	))
+	subscriptionSaveEngine := newSubscriptionEngine(subscription.New(
+		&fakePageSource{body: subscriptionPageHTML("某剧", "第1集$https://cdn.example.com/1.m3u8"), final: mustParseURL()},
+		newMemoryStore(seedSubscription()),
+		&fakeSaver{err: errors.New("disk full")},
 		"http://127.0.0.1:12138",
 	))
 
@@ -379,6 +395,7 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 		{CodeSubscriptionNotFound, okEngine, httptest.NewRequest(http.MethodDelete, "/api/fengbao/subscriptions/missing", nil)},
 		{CodeSubscriptionUpstream, subscriptionUpstreamEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/subscriptions", strings.NewReader(`{"url":"https://example.com/new"}`))},
 		{CodeSubscriptionInvalidPage, subscriptionInvalidEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/subscriptions", strings.NewReader(`{"url":"https://example.com/new"}`))},
+		{CodeSubscriptionSaveFailed, subscriptionSaveEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/subscriptions/probe/save", nil)},
 	}
 
 	produced := map[string]bool{}

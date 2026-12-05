@@ -24,6 +24,7 @@ const (
 	CodeSubscriptionNotFound     = "subscription_not_found"
 	CodeSubscriptionUpstream     = "subscription_upstream_error"
 	CodeSubscriptionInvalidPage  = "subscription_invalid_page"
+	CodeSubscriptionSaveFailed   = "subscription_save_failed"
 	CodeInternal                 = "internal_error"
 )
 

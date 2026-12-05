@@ -115,6 +115,7 @@ Unfurl 的前端通过 `http://127.0.0.1:12138` 调本机服务，不走 Wails b
 | `subscription_not_found` | 404 | 订阅 ID 不存在 |
 | `subscription_upstream_error` | 502 | 详情页抓取失败 |
 | `subscription_invalid_page` | 422 | 详情页里没有 bfzym3u8 播放列表 |
+| `subscription_save_failed` | 500 | Wails 原生保存写文件失败 |
 | `internal_error` | 500 | 未分类的内部错误，不透传原始 err.Error() |
 
 前端还会产生四个 code，它们不来自服务端，但拦截器用同一套 `ApiError` 抛出去：`network_error`（连不上服务）、`timeout`（超过 35 秒）、`protocol_error`（响应不符合本协议）、`unknown_error`（错误信封存在但缺 `code`）。

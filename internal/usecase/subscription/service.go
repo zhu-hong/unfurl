@@ -28,6 +28,8 @@ var (
 	ErrDuplicate = errors.New("duplicate subscription")
 	// ErrNotFound reports an unknown subscription id.
 	ErrNotFound = errors.New("subscription not found")
+	// ErrSaveFailed reports a failed write of the exported m3u.
+	ErrSaveFailed = errors.New("save file failed")
 )
 
 // Subscription is one detail page and the episodes parsed from it.
@@ -53,19 +55,27 @@ type Store interface {
 	Delete(id string) (bool, error)
 }
 
+// FileSaver asks the user where to write an exported playlist. It is only
+// used from the Wails window; the browser path downloads the HTTP link.
+type FileSaver interface {
+	Save(suggestedName string, content []byte) (path string, cancelled bool, err error)
+}
+
 // Service implements the subscription workflow.
 type Service struct {
 	source  PageSource
 	store   Store
+	saver   FileSaver
 	baseURL string
 }
 
 // New builds a Service. baseURL is the address this app serves its playlist
 // endpoint on.
-func New(source PageSource, store Store, baseURL string) *Service {
+func New(source PageSource, store Store, saver FileSaver, baseURL string) *Service {
 	return &Service{
 		source:  source,
 		store:   store,
+		saver:   saver,
 		baseURL: strings.TrimSuffix(baseURL, "/"),
 	}
 }
@@ -201,6 +211,20 @@ func (s *Service) Export(id string) ([]byte, string, error) {
 		return nil, "", ErrNotFound
 	}
 	return []byte(s.renderM3U(sub)), sanitizeFileName(sub.Name) + ".m3u", nil
+}
+
+// Download exports the playlist and asks the native save dialog for a path.
+// Only the Wails frontend calls this; a browser uses the HTTP playlist link.
+func (s *Service) Download(id string) (string, bool, error) {
+	content, filename, err := s.Export(id)
+	if err != nil {
+		return "", false, err
+	}
+	path, cancelled, err := s.saver.Save(filename, content)
+	if err != nil {
+		return "", false, fmt.Errorf("%w: %v", ErrSaveFailed, err)
+	}
+	return path, cancelled, nil
 }
 
 // fetch gets the page and parses it, mapping each failure to its sentinel.

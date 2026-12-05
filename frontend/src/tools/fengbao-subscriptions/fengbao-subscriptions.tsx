@@ -1,7 +1,4 @@
-import { Browser, Clipboard } from '@wailsio/runtime'
 import {
-	Check,
-	Copy,
 	Download,
 	Loader2,
 	Pencil,
@@ -9,7 +6,7 @@ import {
 	RefreshCw,
 	Trash2,
 } from 'lucide-react'
-import { type ComponentProps, useEffect, useRef, useState } from 'react'
+import { type ComponentProps, useState } from 'react'
 import useSWR from 'swr'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -23,7 +20,6 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { toast } from '@/components/ui/toast'
 import {
 	Tooltip,
 	TooltipContent,
@@ -37,6 +33,7 @@ import {
 	playlistUrl,
 	refreshSubscription,
 	type Subscription,
+	saveSubscription,
 	updateSubscription,
 } from './api'
 
@@ -61,37 +58,6 @@ function isWailsRuntime(): boolean {
 	return Boolean(
 		candidate.chrome?.webview || candidate.webkit?.messageHandlers?.external,
 	)
-}
-
-function openInBrowser(url: string) {
-	if (isWailsRuntime()) {
-		try {
-			void Browser.OpenURL(url).catch(() => {
-				window.open(url, '_blank', 'noopener')
-			})
-			return
-		} catch {
-			// 退回普通浏览器的方式。
-		}
-	}
-	window.open(url, '_blank', 'noopener')
-}
-
-async function copyText(text: string): Promise<boolean> {
-	if (isWailsRuntime()) {
-		try {
-			await Clipboard.SetText(text)
-			return true
-		} catch {
-			// 退回浏览器剪贴板。
-		}
-	}
-	try {
-		await navigator.clipboard.writeText(text)
-		return true
-	} catch {
-		return false
-	}
 }
 
 function ActionButton({
@@ -122,6 +88,7 @@ function ActionButton({
 type RowProps = {
 	sub: Subscription
 	busy: boolean
+	saving: boolean
 	onRefresh: () => void
 	onDownload: () => void
 	onEdit: () => void
@@ -131,6 +98,7 @@ type RowProps = {
 function SubscriptionRow({
 	sub,
 	busy,
+	saving,
 	onRefresh,
 	onDownload,
 	onEdit,
@@ -153,8 +121,12 @@ function SubscriptionRow({
 						<ActionButton label="更新" disabled={busy} onClick={onRefresh}>
 							<RefreshCw className={busy ? 'animate-spin' : undefined} />
 						</ActionButton>
-						<ActionButton label="下载" disabled={busy} onClick={onDownload}>
-							<Download />
+						<ActionButton
+							label="下载"
+							disabled={busy || saving}
+							onClick={onDownload}
+						>
+							{saving ? <Loader2 className="animate-spin" /> : <Download />}
 						</ActionButton>
 						<ActionButton label="编辑" disabled={busy} onClick={onEdit}>
 							<Pencil />
@@ -193,25 +165,7 @@ export function FengbaoSubscriptions() {
 	const [deleting, setDeleting] = useState<Subscription | null>(null)
 	const [deletingBusy, setDeletingBusy] = useState(false)
 
-	const [downloading, setDownloading] = useState<Subscription | null>(null)
-	const [copied, setCopied] = useState(false)
-	const copiedTimer = useRef<number | null>(null)
-
-	useEffect(() => {
-		return () => {
-			if (copiedTimer.current !== null) {
-				window.clearTimeout(copiedTimer.current)
-			}
-		}
-	}, [])
-
-	const markCopied = () => {
-		setCopied(true)
-		if (copiedTimer.current !== null) {
-			window.clearTimeout(copiedTimer.current)
-		}
-		copiedTimer.current = window.setTimeout(() => setCopied(false), 1500)
-	}
+	const [savingId, setSavingId] = useState<string | null>(null)
 
 	const add = async () => {
 		const trimmed = url.trim()
@@ -232,7 +186,7 @@ export function FengbaoSubscriptions() {
 	}
 
 	const refresh = async (sub: Subscription) => {
-		if (refreshingId !== null) {
+		if (refreshingId !== null || savingId !== null) {
 			return
 		}
 		setRefreshingId(sub.id)
@@ -292,20 +246,22 @@ export function FengbaoSubscriptions() {
 		}
 	}
 
-	const openDownload = (sub: Subscription) => {
-		setCopied(false)
-		setDownloading(sub)
-	}
-
-	const copyLink = async () => {
-		if (!downloading) {
+	const download = async (sub: Subscription) => {
+		if (savingId !== null || refreshingId !== null) {
 			return
 		}
-		if (await copyText(playlistUrl(downloading.id))) {
-			markCopied()
+		if (!isWailsRuntime()) {
+			window.open(playlistUrl(sub.id), '_blank', 'noopener')
 			return
 		}
-		toast.add({ type: 'error', title: '复制失败，请手动选中地址' })
+		setSavingId(sub.id)
+		try {
+			await saveSubscription(sub.id)
+		} catch {
+			// request 默认弹错误 toast。
+		} finally {
+			setSavingId(null)
+		}
 	}
 
 	const listError = error instanceof Error ? error.message : null
@@ -370,9 +326,10 @@ export function FengbaoSubscriptions() {
 							<SubscriptionRow
 								key={sub.id}
 								sub={sub}
-								busy={refreshingId !== null}
+								busy={refreshingId !== null || savingId !== null}
+								saving={savingId === sub.id}
 								onRefresh={() => void refresh(sub)}
-								onDownload={() => openDownload(sub)}
+								onDownload={() => void download(sub)}
 								onEdit={() => openEdit(sub)}
 								onDelete={() => setDeleting(sub)}
 							/>
@@ -481,57 +438,6 @@ export function FengbaoSubscriptions() {
 						>
 							{deletingBusy ? <Loader2 className="animate-spin" /> : null}
 							删除
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
-
-			<Dialog
-				open={downloading !== null}
-				onOpenChange={(open) => {
-					if (!open) {
-						setDownloading(null)
-					}
-				}}
-			>
-				<DialogContent className="sm:max-w-lg">
-					<DialogHeader>
-						<DialogTitle>下载 m3u</DialogTitle>
-						<DialogDescription>
-							浏览器打开后会自动下载；播放时 Unfurl 需要保持运行。这个地址也能
-							直接填进播放器当订阅源。
-						</DialogDescription>
-					</DialogHeader>
-					<div className="flex gap-2">
-						<Input
-							readOnly
-							value={downloading ? playlistUrl(downloading.id) : ''}
-							className="font-mono text-xs"
-							aria-label="m3u 下载地址"
-							onFocus={(event) => event.currentTarget.select()}
-						/>
-						<Button
-							variant="outline"
-							size="icon"
-							aria-label={copied ? '已复制' : '复制链接'}
-							onClick={() => void copyLink()}
-						>
-							{copied ? <Check /> : <Copy />}
-						</Button>
-					</div>
-					<DialogFooter>
-						<Button variant="outline" onClick={() => setDownloading(null)}>
-							关闭
-						</Button>
-						<Button
-							onClick={() => {
-								if (downloading) {
-									openInBrowser(playlistUrl(downloading.id))
-								}
-							}}
-						>
-							<Download />
-							在浏览器打开
 						</Button>
 					</DialogFooter>
 				</DialogContent>
