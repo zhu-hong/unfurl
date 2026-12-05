@@ -82,6 +82,21 @@ function formatTime(value: string): string {
 	)} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+// Wails 的 WebView 不能直接跳外链，交给系统浏览器；普通浏览器用 <a> 自己开。
+async function openExternal(url: string) {
+	if (!hasWails) {
+		window.open(url, '_blank', 'noopener')
+		return
+	}
+	try {
+		const { Browser } = await import('@wailsio/runtime')
+		await Browser.OpenURL(url)
+	} catch (cause) {
+		console.error('打开详情页失败', cause)
+		toast.add({ type: 'error', title: '打开详情页失败' })
+	}
+}
+
 function ActionButton({
 	label,
 	children,
@@ -139,7 +154,20 @@ function SubscriptionRow({
 			<CardContent className="flex flex-col gap-2">
 				<div className="flex items-start justify-between gap-3">
 					<div className="min-w-0">
-						<p className="truncate text-sm font-medium">{sub.name}</p>
+						<a
+							href={sub.url}
+							target="_blank"
+							rel="noreferrer"
+							className="block max-w-full truncate rounded-sm text-sm font-medium hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+							onClick={(event) => {
+								if (hasWails) {
+									event.preventDefault()
+									void openExternal(sub.url)
+								}
+							}}
+						>
+							{sub.name}
+						</a>
 					</div>
 					<div className="flex shrink-0 gap-1">
 						<ActionButton label="下载" disabled={busy} onClick={onDownload}>

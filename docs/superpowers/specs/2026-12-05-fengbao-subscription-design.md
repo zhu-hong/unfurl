@@ -312,7 +312,7 @@ DTO：
 [ 暴风资源详情页链接                    ] [添加]
 
 ┌──────────────────────────────────────────────┐
-│ 背后 第二季                      27 个条目      │
+│ 背后 第二季（标题可点，进详情页）  27 个条目    │
 │                    [下载] [复制] [编辑] [删除] │
 │ 上次抓取 3 分钟前 [↻]                         │
 └──────────────────────────────────────────────┘
@@ -325,6 +325,7 @@ Wails 里下载会弹系统保存对话框；浏览器里直接打开下载链�
 - 更新：按钮放在“上次抓取 …”那一行，POST refresh，行内按钮转圈；失败用默认 toast（没有就地位置）。
 - 下载：Wails 里 POST save，按钮转圈等原生对话框；浏览器里直接 `window.open` 下载链接。成功不弹 toast，取消不提示。
 - 复制：复制 `playlistUrl(id)`；Wails 里动态 import Clipboard，浏览器用 `navigator.clipboard`；成功时图标变 Check 1.5 秒，失败只弹 error toast。
+- 标题是详情页链接：浏览器里 `<a target="_blank">` 开新标签页；Wails 里 `preventDefault` 后动态 import `Browser.OpenURL` 交给系统浏览器，失败弹 error toast。
 - 编辑：Dialog 改名称/链接；链接变了提示会重新解析；保存中禁用；错误显示在 Dialog 里；成功后关闭并 `mutate`。
 - 删除：Dialog 确认，说明只删本机记录；成功后 `mutate`。
 - 加载：首次显示 2–3 行 Skeleton；空列表显示引导文案。
