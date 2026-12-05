@@ -35,11 +35,10 @@ type analyseResponse struct {
 
 // registerFengbaoRoutes mounts the ad-filter API. The player-facing playlist route
 // takes the source address as a query parameter, so no session has to be kept
-// between analysing a playlist and playing it. The CORS middleware only covers
-// the /api group: players are not browsers and send no preflights.
+// between analysing a playlist and playing it. CORS is mounted on the engine in
+// NewRouter, not here.
 func registerFengbaoRoutes(engine *gin.Engine, deps Deps) {
 	api := engine.Group("/api")
-	api.Use(corsMiddleware())
 	api.GET("/fengbao/analyze", analysePlaylist(deps))
 	api.GET("/fengbao/playlist", servePlaylist(deps))
 	api.POST("/fengbao/open", openInPlayer(deps))

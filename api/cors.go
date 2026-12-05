@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -18,7 +17,9 @@ func writeCORSHeaders(c *gin.Context) {
 	c.Header("Access-Control-Allow-Headers", "Content-Type")
 }
 
-// corsMiddleware answers preflights for routes Gin has already matched.
+// corsMiddleware answers preflights and adds the CORS headers. It is mounted on
+// the engine, not the /api group, so preflights are answered before gin's
+// method routing can turn an OPTIONS request into a 405.
 func corsMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		writeCORSHeaders(c)
@@ -28,10 +29,4 @@ func corsMiddleware() gin.HandlerFunc {
 		}
 		c.Next()
 	}
-}
-
-// isAPIPreflight reports a preflight for a route Gin has no OPTIONS handler for,
-// which is every one of them: Gin does not synthesize OPTIONS routes.
-func isAPIPreflight(c *gin.Context) bool {
-	return c.Request.Method == http.MethodOptions && strings.HasPrefix(c.Request.URL.Path, "/api/")
 }

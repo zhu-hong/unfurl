@@ -18,8 +18,14 @@ func NewRouter(web http.Handler, deps Deps) *gin.Engine {
 	gin.SetMode(ginMode)
 
 	engine := gin.New()
-	// Recovery keeps a panicking handler from taking the desktop app down.
-	engine.Use(gin.Recovery())
+	// CORS runs before routing so preflights are answered here, not by the
+	// method-mismatch branch below (which would return 405 and fail the browser).
+	engine.Use(gin.Recovery(), corsMiddleware())
+	// Enabled so a wrong method gets 405 instead of 404; NoRoute handles the rest.
+	engine.HandleMethodNotAllowed = true
+	engine.NoMethod(func(c *gin.Context) {
+		abortWithError(c, http.StatusMethodNotAllowed, CodeMethodNotAllowed, "method not allowed")
+	})
 
 	registerHealthRoutes(engine)
 	registerFengbaoRoutes(engine, deps)
