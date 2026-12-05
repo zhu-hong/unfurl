@@ -4,7 +4,7 @@ import {
 	RouterProvider,
 } from '@tanstack/react-router'
 import '@wailsio/runtime'
-import { StrictMode } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { routeTree } from './routeTree.gen'
 import './index.css'
@@ -19,8 +19,19 @@ declare module '@tanstack/react-router' {
 	}
 }
 
+// 首屏挂载后通知开屏动画退出，逻辑见 index.html 里 #splash 的脚本。
+function SplashGate() {
+	useEffect(() => {
+		window.__unfurlReady = true
+		window.dispatchEvent(new Event('unfurl:ready'))
+	}, [])
+
+	return null
+}
+
 createRoot(document.getElementById('root')!).render(
 	<StrictMode>
 		<RouterProvider router={router} />
+		<SplashGate />
 	</StrictMode>,
 )

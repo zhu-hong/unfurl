@@ -48,7 +48,6 @@
 			gap: 2.2vmin;
 			background: #06070F;
 			overflow: hidden;
-			animation: splash-out 380ms ease-in 1500ms forwards;
 		}
 
 		#splash::before {
@@ -71,8 +70,23 @@
 		.blade {
 			transform-box: view-box;
 			transform-origin: 512px 660px;
+			transform: rotate(var(--from));
+		}
+
+		#splash.is-unfolding .blade {
 			animation: unfold 700ms cubic-bezier(.16, .84, .24, 1) both;
 			animation-delay: var(--d);
+		}
+
+		/* 循环时扇叶收拢回闭合角度，下一轮再从闭合展开 */
+		#splash.is-folding .blade {
+			animation: fold 620ms cubic-bezier(.5, .05, .75, .18) both;
+			animation-delay: var(--d);
+		}
+
+		/* 停留和退出阶段把扇面固定在展开角度 */
+		#splash.is-open .blade {
+			transform: rotate(0deg);
 		}
 
 		.splash-word {
@@ -84,7 +98,12 @@
 			letter-spacing: .09em;
 			color: #F4EBDD;
 			opacity: 0;
-			animation: word-in 420ms ease-out 920ms forwards;
+			transform: translateY(6px);
+		}
+
+		/* 文字只在第一轮展开结束后淡入一次，之后保持显示 */
+		#splash.is-word-in .splash-word {
+			animation: word-in 420ms ease-out forwards;
 		}
 
 		@keyframes unfold {
@@ -94,6 +113,16 @@
 
 			to {
 				transform: rotate(0deg);
+			}
+		}
+
+		@keyframes fold {
+			from {
+				transform: rotate(0deg);
+			}
+
+			to {
+				transform: rotate(var(--from));
 			}
 		}
 
@@ -115,17 +144,26 @@
 			}
 		}
 
+		/* 首屏挂载完成后由 index.html 的脚本加上，淡出结束就删除节点 */
+		#splash.is-leaving {
+			animation: splash-out 380ms ease-in forwards;
+			pointer-events: none;
+		}
+
 		@media (prefers-reduced-motion: reduce) {
 			.blade {
 				animation: none !important;
+				transform: rotate(0deg);
 			}
 
 			.splash-word {
-				animation: word-in 200ms ease-out forwards;
+				animation: none !important;
+				opacity: 1;
+				transform: none;
 			}
 
-			#splash {
-				animation: splash-out 200ms ease-in 600ms forwards;
+			#splash.is-leaving {
+				animation: splash-out 200ms ease-in forwards;
 			}
 		}
 	</style>
@@ -151,19 +189,19 @@
 				<path d="M512 660 L427.3 252.7 A 416 416 0 0 1 512.0 244.0 Z" fill="#EAD6B0" />
 				<line x1="512" y1="660" x2="427.3" y2="252.7" stroke="#B07B3F" stroke-width="8" stroke-linecap="round" />
 			</g>
-			<g class="blade" style="--from:-5.875deg;--d:104ms">
+			<g class="blade" style="--from:-5.875deg;--d:78ms">
 				<path d="M512 660 L512.0 244.0 A 416 416 0 0 1 596.7 252.7 Z" fill="#F8EED9" />
 				<line x1="512" y1="660" x2="512.0" y2="244.0" stroke="#B07B3F" stroke-width="8" stroke-linecap="round" />
 			</g>
-			<g class="blade" style="--from:-17.625deg;--d:130ms">
+			<g class="blade" style="--from:-17.625deg;--d:52ms">
 				<path d="M512 660 L596.7 252.7 A 416 416 0 0 1 677.9 278.5 Z" fill="#EAD6B0" />
 				<line x1="512" y1="660" x2="596.7" y2="252.7" stroke="#B07B3F" stroke-width="8" stroke-linecap="round" />
 			</g>
-			<g class="blade" style="--from:-29.375deg;--d:156ms">
+			<g class="blade" style="--from:-29.375deg;--d:26ms">
 				<path d="M512 660 L677.9 278.5 A 416 416 0 0 1 752.1 320.3 Z" fill="#F8EED9" />
 				<line x1="512" y1="660" x2="677.9" y2="278.5" stroke="#B07B3F" stroke-width="8" stroke-linecap="round" />
 			</g>
-			<g class="blade" style="--from:-41.125deg;--d:182ms">
+			<g class="blade" style="--from:-41.125deg;--d:0ms">
 				<path d="M512 660 L752.1 320.3 A 416 416 0 0 1 816.2 376.3 Z" fill="#EAD6B0" />
 				<line x1="512" y1="660" x2="752.1" y2="320.3" stroke="#B07B3F" stroke-width="8" stroke-linecap="round" />
 				<line x1="512" y1="660" x2="816.2" y2="376.3" stroke="#7A4A22" stroke-width="18" stroke-linecap="round" />
@@ -179,10 +217,102 @@
 	<script>
 		(function () {
 			var splash = document.getElementById("splash");
+			if (!splash) return;
+
 			var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-			setTimeout(function () {
-				if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
-			}, reduced ? 950 : 1900);
+			var UNFOLD = 700; // 单支扇叶展开时长
+			var FOLD = 620; // 单支扇叶收合时长
+			var STAGGER = 78; // 扇叶错峰的上限（外沿两支同时起步），和 --d 最大值一致
+			var HOLD = 420; // 展开后的停留
+			var REST = 180; // 收合后的停留
+			var BEAT = 240; // 展开后到开始退出的间隔，让 Unfurl 露一下
+			var LEAVE = reduced ? 200 : 380; // 淡出时长，和 CSS 保持一致
+			var FALLBACK = 8000; // React 迟迟没挂载时兜底退出
+
+			var ready = false;
+			var leaving = false;
+			var wordIn = false;
+			var phase = "closed";
+			var cycleTimer = 0;
+
+			// 循环计时，同一时刻只有一条待执行的循环步骤
+			function schedule(ms, fn) {
+				clearTimeout(cycleTimer);
+				cycleTimer = setTimeout(fn, ms);
+			}
+
+			function setPhase(next) {
+				phase = next;
+				splash.classList.toggle("is-unfolding", next === "unfolding");
+				splash.classList.toggle("is-folding", next === "folding");
+				splash.classList.toggle("is-open", next === "open");
+			}
+
+			function showWord() {
+				if (wordIn) return;
+				wordIn = true;
+				splash.classList.add("is-word-in");
+			}
+
+			function leave() {
+				if (leaving) return;
+				leaving = true;
+				clearTimeout(cycleTimer);
+				// 停在展开状态再淡出，避免扇面收在一半被移除
+				splash.classList.remove("is-unfolding", "is-folding");
+				splash.classList.add("is-open", "is-leaving");
+				setTimeout(function () {
+					if (splash.parentNode) splash.parentNode.removeChild(splash);
+				}, LEAVE);
+			}
+
+			// 就绪后要退出的统一入口：只在扇面完全展开时开始淡出
+			function exitWhenOpen() {
+				if (leaving) return;
+				if (phase === "open") {
+					schedule(BEAT, leave);
+					return;
+				}
+				// 其他阶段交给当前这轮展开结束后的回调处理
+			}
+
+			function unfold() {
+				setPhase("unfolding");
+				schedule(UNFOLD + STAGGER, function () {
+					if (phase !== "unfolding") return;
+					setPhase("open");
+					showWord();
+					if (ready) return schedule(BEAT, leave);
+					schedule(HOLD, fold);
+				});
+			}
+
+			function fold() {
+				if (phase !== "open") return;
+				setPhase("folding");
+				schedule(FOLD + STAGGER, function () {
+					if (phase !== "folding") return;
+					setPhase("closed");
+					schedule(REST, unfold);
+				});
+			}
+
+			function onReady() {
+				if (ready) return;
+				ready = true;
+				exitWhenOpen();
+			}
+
+			window.addEventListener("unfurl:ready", onReady);
+			if (window.__unfurlReady) onReady();
+			setTimeout(onReady, FALLBACK);
+
+			if (reduced) {
+				setPhase("open");
+				showWord();
+			} else {
+				unfold();
+			}
 		})();
 	</script>
 	<script type="module" src="/src/main.tsx"></script>
