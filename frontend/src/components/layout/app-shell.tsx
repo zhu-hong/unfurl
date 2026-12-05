@@ -24,8 +24,9 @@ function readSidebarWidth(): number {
 		) {
 			return stored
 		}
-	} catch {
-		// Storage may be unavailable; fall back to the default width.
+	} catch (cause) {
+		// 存储不可用时就回退到默认宽度，但错误要留痕。
+		console.warn('读取侧边栏宽度失败，回退到默认宽度', cause)
 	}
 	return DEFAULT_SIDEBAR_WIDTH
 }
@@ -33,7 +34,8 @@ function readSidebarWidth(): number {
 function readSidebarOpen(): boolean {
 	try {
 		return localStorage.getItem(SIDEBAR_OPEN_KEY) !== 'false'
-	} catch {
+	} catch (cause) {
+		console.warn('读取侧边栏展开状态失败，默认展开', cause)
 		return true
 	}
 }
@@ -48,8 +50,8 @@ export function AppShell() {
 	useEffect(() => {
 		try {
 			localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth))
-		} catch {
-			// Persisting is best-effort.
+		} catch (cause) {
+			console.warn('保存侧边栏宽度失败', cause)
 		}
 	}, [sidebarWidth])
 
@@ -62,8 +64,8 @@ export function AppShell() {
 	useEffect(() => {
 		try {
 			localStorage.setItem(SIDEBAR_OPEN_KEY, String(sidebarOpen))
-		} catch {
-			// Persisting is best-effort.
+		} catch (cause) {
+			console.warn('保存侧边栏展开状态失败', cause)
 		}
 	}, [sidebarOpen])
 

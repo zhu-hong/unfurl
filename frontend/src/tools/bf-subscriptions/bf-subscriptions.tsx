@@ -179,6 +179,7 @@ export function BfSubscriptions() {
 			setUrl('')
 			await mutate()
 		} catch (cause) {
+			console.error('添加订阅失败', cause)
 			setAddError(cause instanceof Error ? cause.message : '添加失败')
 		} finally {
 			setAdding(false)
@@ -193,8 +194,9 @@ export function BfSubscriptions() {
 		try {
 			await refreshSubscription(sub.id)
 			await mutate()
-		} catch {
-			// request 默认弹错误 toast。
+		} catch (cause) {
+			// request 默认弹错误 toast，这里只补控制台痕迹。
+			console.error('刷新订阅失败', cause)
 		} finally {
 			setRefreshingId(null)
 		}
@@ -224,6 +226,7 @@ export function BfSubscriptions() {
 			setEditing(null)
 			await mutate()
 		} catch (cause) {
+			console.error('保存订阅失败', cause)
 			setEditError(cause instanceof Error ? cause.message : '保存失败')
 		} finally {
 			setSavingEdit(false)
@@ -239,8 +242,9 @@ export function BfSubscriptions() {
 			await deleteSubscription(deleting.id)
 			setDeleting(null)
 			await mutate()
-		} catch {
-			// request 默认弹错误 toast。
+		} catch (cause) {
+			// request 默认弹错误 toast，这里只补控制台痕迹。
+			console.error('删除订阅失败', cause)
 		} finally {
 			setDeletingBusy(false)
 		}
@@ -257,8 +261,9 @@ export function BfSubscriptions() {
 		setSavingId(sub.id)
 		try {
 			await saveSubscription(sub.id)
-		} catch {
-			// request 默认弹错误 toast。
+		} catch (cause) {
+			// request 默认弹错误 toast，这里只补控制台痕迹。
+			console.error('保存订阅文件失败', cause)
 		} finally {
 			setSavingId(null)
 		}
@@ -342,8 +347,7 @@ export function BfSubscriptions() {
 				)}
 
 				<p className="text-xs text-muted-foreground">
-					下载链接由本机服务提供，播放时 Unfurl
-					需要保持运行；同一个地址也能填进播放器当订阅源。
+					播放时 Unfurl 需要保持运行；同一个地址也能填进播放器当订阅源。
 				</p>
 			</div>
 

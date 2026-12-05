@@ -60,10 +60,12 @@ export async function request<T>(
 			...init,
 			signal: controller.signal,
 		})
-	} catch {
+	} catch (cause) {
 		if (controller.signal.aborted) {
+			console.warn(`请求超时（${timeoutMs}ms）：${path}`, cause)
 			fail('timeout', '请求超时', undefined, silent)
 		}
+		console.error(`网络请求失败：${path}`, cause)
 		fail(
 			'network_error',
 			'无法连接本机服务，请确认 Unfurl 正在运行',
@@ -78,7 +80,8 @@ export async function request<T>(
 		let payload: ErrorPayload | undefined
 		try {
 			payload = (await response.json()) as ErrorPayload
-		} catch {
+		} catch (cause) {
+			console.error(`错误响应不是合法 JSON：${path}`, cause)
 			payload = undefined
 		}
 		if (payload?.error) {

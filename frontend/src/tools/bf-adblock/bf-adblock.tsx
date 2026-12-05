@@ -1,4 +1,3 @@
-import { Clipboard } from '@wailsio/runtime'
 import { cn } from 'cn'
 import { Check, Copy, Loader2, Play } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -61,6 +60,7 @@ export function BfAdBlock() {
 			setResult(analysed)
 		} catch (cause) {
 			// analyse 请求是 silent 的，错误只在页面里就地展示，不再弹 toast。
+			console.error('解析播放列表失败', cause)
 			setResult(null)
 			setError(cause instanceof Error ? cause.message : '解析失败')
 		} finally {
@@ -74,12 +74,22 @@ export function BfAdBlock() {
 		try {
 			// 打包后的窗口跑在 wails:// 上，浏览器剪贴板不可用。先走运行时，
 			// 再用浏览器 API 兜底，窗口和普通浏览器标签页都能用。
-			try {
-				await Clipboard.SetText(result.playUrl)
-			} catch {
+			let copied = false
+			if (hasWails) {
+				try {
+					const { Clipboard } = await import('@wailsio/runtime')
+					await Clipboard.SetText(result.playUrl)
+					copied = true
+				} catch (cause) {
+					// 运行时复制失败，下面用浏览器 API 再试一次。
+					console.warn('Wails 剪贴板写入失败，改用浏览器剪贴板', cause)
+				}
+			}
+			if (!copied) {
 				try {
 					await navigator.clipboard.writeText(result.playUrl)
-				} catch {
+				} catch (cause) {
+					console.error('复制播放地址失败', cause)
 					toast.add({ type: 'error', title: '复制失败，请手动选中地址' })
 					return
 				}
@@ -95,8 +105,9 @@ export function BfAdBlock() {
 		setPlaying(true)
 		try {
 			await openInIINA(result.playUrl)
-		} catch {
-			// openInIINA 失败由 request 统一弹 toast。
+		} catch (cause) {
+			// request 已经弹过错误 toast，这里只补控制台痕迹。
+			console.error('打开 IINA 失败', cause)
 		} finally {
 			setPlaying(false)
 		}

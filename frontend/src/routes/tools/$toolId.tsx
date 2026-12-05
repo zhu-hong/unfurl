@@ -7,7 +7,7 @@ import {
 	useRef,
 	useState,
 } from 'react'
-import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { getTool, type Tool } from '@/tools/registry'
 
 export const Route = createFileRoute('/tools/$toolId')({ component: ToolPage })
@@ -30,9 +30,9 @@ function ToolPage() {
 		return (
 			<div className="flex h-full flex-col items-center justify-center gap-3 p-8">
 				<p className="text-sm text-muted-foreground">工具不存在</p>
-				<Button variant="outline" render={<Link to="/" />}>
+				<Link to="/" className={buttonVariants({ variant: 'outline' })}>
 					返回首页
-				</Button>
+				</Link>
 			</div>
 		)
 	}

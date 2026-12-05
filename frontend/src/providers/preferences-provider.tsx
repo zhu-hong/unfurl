@@ -28,8 +28,9 @@ function readTheme(): Theme {
 		if (stored === 'light' || stored === 'dark' || stored === 'system') {
 			return stored
 		}
-	} catch {
-		// Storage may be unavailable; fall back to the system theme.
+	} catch (cause) {
+		// 存储不可用时就回退到系统主题，但错误要留痕。
+		console.warn('读取主题设置失败，回退到系统主题', cause)
 	}
 	return 'system'
 }
@@ -40,8 +41,9 @@ function readDensity(): Density {
 		if (stored === 'compact' || stored === 'comfortable') {
 			return stored
 		}
-	} catch {
-		// Storage may be unavailable; fall back to the default density.
+	} catch (cause) {
+		// 存储不可用时就回退到默认密度，但错误要留痕。
+		console.warn('读取密度设置失败，回退到紧凑密度', cause)
 	}
 	return 'compact'
 }
@@ -81,8 +83,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 	const setTheme = (next: Theme) => {
 		try {
 			localStorage.setItem(THEME_KEY, next)
-		} catch {
-			// Persisting is best-effort; the in-memory value still applies.
+		} catch (cause) {
+			// 持久化失败不影响本次切换，下次启动会回到默认值。
+			console.warn('保存主题设置失败', cause)
 		}
 		setThemeState(next)
 	}
@@ -90,8 +93,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 	const setDensity = (next: Density) => {
 		try {
 			localStorage.setItem(DENSITY_KEY, next)
-		} catch {
-			// Persisting is best-effort; the in-memory value still applies.
+		} catch (cause) {
+			// 持久化失败不影响本次切换，下次启动会回到默认值。
+			console.warn('保存密度设置失败', cause)
 		}
 		setDensityState(next)
 	}

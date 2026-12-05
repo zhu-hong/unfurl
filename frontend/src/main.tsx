@@ -3,11 +3,16 @@ import {
 	createRouter,
 	RouterProvider,
 } from '@tanstack/react-router'
-import '@wailsio/runtime'
 import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { routeTree } from './routeTree.gen'
 import './index.css'
+
+// 浏览器访问时没有 Wails 桥接，加载运行时只会打一条“仅 UI 预览”的警告。
+// 页面本身就由本机 HTTP 服务提供，接口和下载链接都走同一来源，浏览器里可以正常用。
+if (hasWails) {
+	void import('@wailsio/runtime')
+}
 
 // Hash history keeps the location in the fragment, so the HTTP service can
 // serve the app from "/" without a catch-all route that would swallow API 404s.
