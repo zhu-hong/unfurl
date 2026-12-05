@@ -22,7 +22,7 @@ func NewRouter(web http.Handler, deps Deps) *gin.Engine {
 	engine.Use(gin.Recovery())
 
 	registerHealthRoutes(engine)
-	registerHLSRoutes(engine, deps)
+	registerFengbaoRoutes(engine, deps)
 	registerStaticRoutes(engine)
 	registerWebRoutes(engine, web)
 

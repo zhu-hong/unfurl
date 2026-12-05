@@ -7,12 +7,12 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"local/unfurl/internal/domain/hls"
-	"local/unfurl/internal/usecase/hlsfilter"
+	"local/unfurl/internal/usecase/fengbao"
 )
 
 // Deps are the usecases the HTTP routes call. The composition root fills them.
 type Deps struct {
-	HLS *hlsfilter.Service
+	Fengbao *fengbao.Service
 }
 
 type openRequest struct {
@@ -42,22 +42,22 @@ type errorResponse struct {
 	Error errorBody `json:"error"`
 }
 
-// registerHLSRoutes mounts the ad-filter API. The player-facing playlist route
+// registerFengbaoRoutes mounts the ad-filter API. The player-facing playlist route
 // takes the source address as a query parameter, so no session has to be kept
 // between analysing a playlist and playing it. The CORS middleware only covers
 // the /api group: players are not browsers and send no preflights.
-func registerHLSRoutes(engine *gin.Engine, deps Deps) {
+func registerFengbaoRoutes(engine *gin.Engine, deps Deps) {
 	api := engine.Group("/api")
 	api.Use(corsMiddleware())
-	api.GET("/hls/analyze", analysePlaylist(deps))
-	api.GET("/hls/playlist", servePlaylist(deps))
-	api.POST("/hls/open", openInPlayer(deps))
+	api.GET("/fengbao/analyze", analysePlaylist(deps))
+	api.GET("/fengbao/playlist", servePlaylist(deps))
+	api.POST("/fengbao/open", openInPlayer(deps))
 }
 
 // analysePlaylist reports what filtering would remove and the URL to play.
 func analysePlaylist(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		result, err := deps.HLS.Analyse(c.Request.Context(), c.Query("url"))
+		result, err := deps.Fengbao.Analyse(c.Request.Context(), c.Query("url"))
 		if err != nil {
 			abortWithUsecaseError(c, err)
 			return
@@ -72,7 +72,7 @@ func analysePlaylist(deps Deps) gin.HandlerFunc {
 // servePlaylist answers the URL handed to the player: the filtered playlist.
 func servePlaylist(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		body, err := deps.HLS.Playlist(c.Request.Context(), c.Query("url"))
+		body, err := deps.Fengbao.Playlist(c.Request.Context(), c.Query("url"))
 		if err != nil {
 			abortWithUsecaseError(c, err)
 			return
@@ -88,7 +88,7 @@ func openInPlayer(deps Deps) gin.HandlerFunc {
 			abortWithError(c, http.StatusBadRequest, "bad_url", "request body must be {\"url\": \"http(s)://...\"}")
 			return
 		}
-		if err := deps.HLS.Open(request.URL); err != nil {
+		if err := deps.Fengbao.Open(request.URL); err != nil {
 			abortWithUsecaseError(c, err)
 			return
 		}
@@ -115,15 +115,15 @@ func newStatsDTO(report hls.Report) statsDTO {
 // the frontend can branch on it, without leaking internals for unknown errors.
 func abortWithUsecaseError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, hlsfilter.ErrBadURL):
+	case errors.Is(err, fengbao.ErrBadURL):
 		abortWithError(c, http.StatusBadRequest, "bad_url", err.Error())
-	case errors.Is(err, hlsfilter.ErrUpstream):
+	case errors.Is(err, fengbao.ErrUpstream):
 		abortWithError(c, http.StatusBadGateway, "upstream_error", err.Error())
-	case errors.Is(err, hlsfilter.ErrInvalidPlaylist):
+	case errors.Is(err, fengbao.ErrInvalidPlaylist):
 		abortWithError(c, http.StatusUnprocessableEntity, "invalid_playlist", err.Error())
-	case errors.Is(err, hlsfilter.ErrUnsupported):
+	case errors.Is(err, fengbao.ErrUnsupported):
 		abortWithError(c, http.StatusUnprocessableEntity, "unsupported", err.Error())
-	case errors.Is(err, hlsfilter.ErrPlayerUnavailable):
+	case errors.Is(err, fengbao.ErrPlayerUnavailable):
 		abortWithError(c, http.StatusNotImplemented, "player_unavailable", err.Error())
 	default:
 		abortWithError(c, http.StatusInternalServerError, "internal_error", "unexpected error")

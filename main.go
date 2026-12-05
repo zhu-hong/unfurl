@@ -15,7 +15,7 @@ import (
 	"local/unfurl/internal/platform/tray"
 	"local/unfurl/internal/repo/remoteplaylist"
 	"local/unfurl/internal/server"
-	"local/unfurl/internal/usecase/hlsfilter"
+	"local/unfurl/internal/usecase/fengbao"
 )
 
 // Wails uses Go's `embed` package to embed the frontend files into the binary.
@@ -111,7 +111,7 @@ func main() {
 
 	// The ad filter: fetch a playlist, drop its ad segments, serve the result
 	// from memory on every request. Nothing is stored between requests.
-	hlsService := hlsfilter.New(
+	fengbaoService := fengbao.New(
 		remoteplaylist.New(remoteplaylist.NewClient(playlistTimeout)),
 		player.New(),
 		httpBaseURL,
@@ -119,7 +119,7 @@ func main() {
 
 	// Start the HTTP service before the UI runs. Binding happens here rather
 	// than in a goroutine so a port conflict fails fast.
-	httpServer := server.New(httpAddr, api.NewRouter(assetHandler, api.Deps{HLS: hlsService}))
+	httpServer := server.New(httpAddr, api.NewRouter(assetHandler, api.Deps{Fengbao: fengbaoService}))
 	if err := httpServer.Start(); err != nil {
 		log.Fatalf("failed to start http server: %v", err)
 	}

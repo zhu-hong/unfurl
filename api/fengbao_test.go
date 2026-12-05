@@ -11,7 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"local/unfurl/internal/repo/remoteplaylist"
-	"local/unfurl/internal/usecase/hlsfilter"
+	"local/unfurl/internal/usecase/fengbao"
 )
 
 type stubLauncher struct{ err error }
@@ -20,12 +20,12 @@ func (s *stubLauncher) Open(string) error { return s.err }
 
 const adPlaylist = "#EXTM3U\n#EXTINF:2,\n0000000.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:3,\n/video/adjump/time/1.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2,\n0000001.ts\n#EXT-X-ENDLIST\n"
 
-func newTestService(source hlsfilter.PlaylistSource, launcher hlsfilter.Launcher) *hlsfilter.Service {
-	return hlsfilter.New(source, launcher, "http://127.0.0.1:12138")
+func newTestService(source fengbao.PlaylistSource, launcher fengbao.Launcher) *fengbao.Service {
+	return fengbao.New(source, launcher, "http://127.0.0.1:12138")
 }
 
-func newTestEngine(upstream *httptest.Server, launcher hlsfilter.Launcher) *gin.Engine {
-	return NewRouter(http.NotFoundHandler(), Deps{HLS: newTestService(remoteplaylist.New(upstream.Client()), launcher)})
+func newTestEngine(upstream *httptest.Server, launcher fengbao.Launcher) *gin.Engine {
+	return NewRouter(http.NotFoundHandler(), Deps{Fengbao: newTestService(remoteplaylist.New(upstream.Client()), launcher)})
 }
 
 func newPlaylistServer(body string, status int) *httptest.Server {
@@ -39,7 +39,7 @@ func newPlaylistServer(body string, status int) *httptest.Server {
 func analyse(t *testing.T, engine *gin.Engine, source string) (int, analyseResponse, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/hls/analyze?url="+url.QueryEscape(source), nil))
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/fengbao/analyze?url="+url.QueryEscape(source), nil))
 
 	var body analyseResponse
 	if rec.Code == http.StatusOK {
@@ -59,7 +59,7 @@ func TestAnalyseEndpoint(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", status, raw)
 	}
-	want := "http://127.0.0.1:12138/api/hls/playlist?url=" + url.QueryEscape(upstream.URL+"/index.m3u8")
+	want := "http://127.0.0.1:12138/api/fengbao/playlist?url=" + url.QueryEscape(upstream.URL+"/index.m3u8")
 	if body.PlayURL != want {
 		t.Fatalf("playUrl = %q, want %q", body.PlayURL, want)
 	}
@@ -107,7 +107,7 @@ func TestPlayURLServesFilteredPlaylist(t *testing.T) {
 func TestAnalyseMissingURLEndpoint(t *testing.T) {
 	engine := newTestEngine(newPlaylistServer("", http.StatusOK), &stubLauncher{})
 	rec := httptest.NewRecorder()
-	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/hls/analyze", nil))
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/fengbao/analyze", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
 	}
@@ -120,7 +120,7 @@ func TestCORSPreflight(t *testing.T) {
 	engine := NewRouter(http.NotFoundHandler(), Deps{})
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodOptions, "/api/hls/analyze", nil)
+	req := httptest.NewRequest(http.MethodOptions, "/api/fengbao/analyze", nil)
 	req.Header.Set("Origin", "wails://wails")
 	req.Header.Set("Access-Control-Request-Method", http.MethodGet)
 	engine.ServeHTTP(rec, req)
@@ -139,10 +139,10 @@ func TestCORSPreflight(t *testing.T) {
 func TestOpenEndpointMapsPlayerUnavailable(t *testing.T) {
 	upstream := newPlaylistServer("", http.StatusOK)
 	defer upstream.Close()
-	engine := newTestEngine(upstream, &stubLauncher{err: hlsfilter.ErrPlayerUnavailable})
+	engine := newTestEngine(upstream, &stubLauncher{err: fengbao.ErrPlayerUnavailable})
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/hls/open", strings.NewReader(`{"url":"http://127.0.0.1:12138/api/hls/playlist?url=x"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/fengbao/open", strings.NewReader(`{"url":"http://127.0.0.1:12138/api/fengbao/playlist?url=x"}`))
 	req.Header.Set("Content-Type", "application/json")
 	engine.ServeHTTP(rec, req)
 
@@ -197,7 +197,7 @@ func TestAnalyseMapsPlaylistErrors(t *testing.T) {
 
 			engine := newTestEngine(upstream, &stubLauncher{})
 			rec := httptest.NewRecorder()
-			engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/hls/analyze?url="+url.QueryEscape(upstream.URL+"/index.m3u8"), nil))
+			engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/fengbao/analyze?url="+url.QueryEscape(upstream.URL+"/index.m3u8"), nil))
 
 			if rec.Code != tc.want {
 				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.want, rec.Body.String())

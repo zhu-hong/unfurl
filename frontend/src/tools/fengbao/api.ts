@@ -51,12 +51,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 // the source address in its query, so no session has to be kept.
 export function analyse(url: string): Promise<AnalyseResult> {
 	return request<AnalyseResult>(
-		`/api/hls/analyze?url=${encodeURIComponent(url)}`,
+		`/api/fengbao/analyze?url=${encodeURIComponent(url)}`,
 	)
 }
 
 export function openInIINA(url: string): Promise<void> {
-	return request<void>('/api/hls/open', {
+	return request<void>('/api/fengbao/open', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ url }),

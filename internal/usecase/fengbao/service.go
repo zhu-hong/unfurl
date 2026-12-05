@@ -1,8 +1,8 @@
-// Package hlsfilter turns a source HLS playlist into an ad-free one. It owns the
+// Package fengbao turns a source HLS playlist into an ad-free one. It owns the
 // workflow; fetching a playlist and launching a player are interfaces
 // implemented by outer layers. Nothing is stored: the filtered playlist is
 // rebuilt from the source on every request.
-package hlsfilter
+package fengbao
 
 import (
 	"context"
@@ -66,7 +66,7 @@ func New(source PlaylistSource, launcher Launcher, baseURL string) *Service {
 
 // PlayURL returns the address a player opens for the given source playlist.
 func (s *Service) PlayURL(rawURL string) string {
-	return s.baseURL + "/api/hls/playlist?url=" + url.QueryEscape(rawURL)
+	return s.baseURL + "/api/fengbao/playlist?url=" + url.QueryEscape(rawURL)
 }
 
 // Analyse filters the playlist behind rawURL and reports what it removed,

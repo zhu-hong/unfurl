@@ -1,4 +1,4 @@
-package hlsfilter_test
+package fengbao_test
 
 import (
 	"bytes"
@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"local/unfurl/internal/usecase/hlsfilter"
+	"local/unfurl/internal/usecase/fengbao"
 )
 
 type fakeSource struct {
@@ -39,8 +39,8 @@ func mustURL(t *testing.T, raw string) *url.URL {
 	return parsed
 }
 
-func newService(src hlsfilter.PlaylistSource, launcher hlsfilter.Launcher) *hlsfilter.Service {
-	return hlsfilter.New(src, launcher, "http://127.0.0.1:12138")
+func newService(src fengbao.PlaylistSource, launcher fengbao.Launcher) *fengbao.Service {
+	return fengbao.New(src, launcher, "http://127.0.0.1:12138")
 }
 
 const adPlaylist = "#EXTM3U\n#EXTINF:2,\n0000000.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:3,\n/video/adjump/time/1.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2,\n0000001.ts\n#EXT-X-ENDLIST\n"
@@ -57,7 +57,7 @@ func TestAnalyseFiltersPlaylist(t *testing.T) {
 	if res.Stats.Segments != 3 || res.Stats.Dropped != 1 || res.Stats.Kept != 2 {
 		t.Fatalf("stats = %+v", res.Stats)
 	}
-	want := "http://127.0.0.1:12138/api/hls/playlist?url=https%3A%2F%2Fexample.com%2Fv%2Findex.m3u8"
+	want := "http://127.0.0.1:12138/api/fengbao/playlist?url=https%3A%2F%2Fexample.com%2Fv%2Findex.m3u8"
 	if res.PlayURL != want {
 		t.Fatalf("playUrl = %q, want %q", res.PlayURL, want)
 	}
@@ -88,11 +88,11 @@ func TestAnalyseErrors(t *testing.T) {
 		src  *fakeSource
 		want error
 	}{
-		{"bad scheme", "ftp://example.com/x.m3u8", &fakeSource{final: base}, hlsfilter.ErrBadURL},
-		{"no scheme", "example.com/x.m3u8", &fakeSource{final: base}, hlsfilter.ErrBadURL},
-		{"upstream fails", "https://example.com/v/index.m3u8", &fakeSource{err: errors.New("boom")}, hlsfilter.ErrUpstream},
-		{"not a playlist", "https://example.com/v/index.m3u8", &fakeSource{body: []byte("<html>"), final: base}, hlsfilter.ErrInvalidPlaylist},
-		{"live stream", "https://example.com/v/index.m3u8", &fakeSource{body: []byte("#EXTM3U\n#EXTINF:2,\n0000000.ts\n"), final: base}, hlsfilter.ErrUnsupported},
+		{"bad scheme", "ftp://example.com/x.m3u8", &fakeSource{final: base}, fengbao.ErrBadURL},
+		{"no scheme", "example.com/x.m3u8", &fakeSource{final: base}, fengbao.ErrBadURL},
+		{"upstream fails", "https://example.com/v/index.m3u8", &fakeSource{err: errors.New("boom")}, fengbao.ErrUpstream},
+		{"not a playlist", "https://example.com/v/index.m3u8", &fakeSource{body: []byte("<html>"), final: base}, fengbao.ErrInvalidPlaylist},
+		{"live stream", "https://example.com/v/index.m3u8", &fakeSource{body: []byte("#EXTM3U\n#EXTINF:2,\n0000000.ts\n"), final: base}, fengbao.ErrUnsupported},
 		{
 			"separate audio rendition",
 			"https://example.com/v/index.m3u8",
@@ -100,7 +100,7 @@ func TestAnalyseErrors(t *testing.T) {
 				body:  []byte("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",NAME=\"zh\",URI=\"audio/zh.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=800000,AUDIO=\"aac\"\nv/index.m3u8\n"),
 				final: base,
 			},
-			hlsfilter.ErrUnsupported,
+			fengbao.ErrUnsupported,
 		},
 	}
 	for _, tc := range cases {
@@ -149,7 +149,7 @@ func TestAnalyseFollowsMasterPlaylist(t *testing.T) {
 func TestOpenRefusesNonHTTPURLs(t *testing.T) {
 	launcher := &fakeLauncher{}
 	svc := newService(&fakeSource{}, launcher)
-	if err := svc.Open("file:///etc/passwd"); !errors.Is(err, hlsfilter.ErrBadURL) {
+	if err := svc.Open("file:///etc/passwd"); !errors.Is(err, fengbao.ErrBadURL) {
 		t.Fatalf("err = %v, want ErrBadURL", err)
 	}
 	if len(launcher.opened) != 0 {
@@ -160,7 +160,7 @@ func TestOpenRefusesNonHTTPURLs(t *testing.T) {
 func TestOpenPassesURLToLauncher(t *testing.T) {
 	launcher := &fakeLauncher{}
 	svc := newService(&fakeSource{}, launcher)
-	target := "http://127.0.0.1:12138/api/hls/playlist?url=https%3A%2F%2Fexample.com%2Fv%2Findex.m3u8"
+	target := "http://127.0.0.1:12138/api/fengbao/playlist?url=https%3A%2F%2Fexample.com%2Fv%2Findex.m3u8"
 	if err := svc.Open(target); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -171,7 +171,7 @@ func TestOpenPassesURLToLauncher(t *testing.T) {
 
 func TestPlayURLRoundTripsThroughURLEncoding(t *testing.T) {
 	source := "https://example.com/v/a b/index.m3u8?token=x&y=1"
-	playURL := hlsfilter.New(&fakeSource{}, &fakeLauncher{}, "http://127.0.0.1:12138").PlayURL(source)
+	playURL := fengbao.New(&fakeSource{}, &fakeLauncher{}, "http://127.0.0.1:12138").PlayURL(source)
 
 	parsed, err := url.Parse(playURL)
 	if err != nil {
@@ -180,7 +180,7 @@ func TestPlayURLRoundTripsThroughURLEncoding(t *testing.T) {
 	if got := parsed.Query().Get("url"); got != source {
 		t.Fatalf("decoded url = %q, want %q", got, source)
 	}
-	if !strings.HasPrefix(playURL, "http://127.0.0.1:12138/api/hls/playlist?url=") {
+	if !strings.HasPrefix(playURL, "http://127.0.0.1:12138/api/fengbao/playlist?url=") {
 		t.Fatalf("playUrl = %q", playURL)
 	}
 }

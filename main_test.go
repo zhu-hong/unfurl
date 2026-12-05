@@ -15,13 +15,13 @@ import (
 	"local/unfurl/internal/platform/player"
 	"local/unfurl/internal/repo/remoteplaylist"
 	"local/unfurl/internal/server"
-	"local/unfurl/internal/usecase/hlsfilter"
+	"local/unfurl/internal/usecase/fengbao"
 )
 
 // TestHTTPServiceServesFrontendAtRoot exercises the real composition: the same
 // asset handler Wails gives the native window answers the service port root.
 func TestHTTPServiceServesFrontendAtRoot(t *testing.T) {
-	srv := server.New("127.0.0.1:0", api.NewRouter(application.AssetFileServerFS(assets), api.Deps{HLS: newTestHLSService()}))
+	srv := server.New("127.0.0.1:0", api.NewRouter(application.AssetFileServerFS(assets), api.Deps{Fengbao: newTestFengbaoService()}))
 	if err := srv.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -73,8 +73,8 @@ func TestHTTPServiceServesFrontendAtRoot(t *testing.T) {
 
 // newTestHLSService builds the filter with real dependencies. The player is the
 // platform launcher; the test never calls it.
-func newTestHLSService() *hlsfilter.Service {
-	return hlsfilter.New(
+func newTestFengbaoService() *fengbao.Service {
+	return fengbao.New(
 		remoteplaylist.New(remoteplaylist.NewClient(15*time.Second)),
 		player.New(),
 		"http://127.0.0.1:12138",

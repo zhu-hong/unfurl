@@ -16,12 +16,12 @@ export type Tool = {
 
 export const tools: Tool[] = [
 	{
-		id: 'hls-clean',
-		name: '视频去广告',
-		description: '过滤 m3u8 里的插播广告分片，交给 IINA 播放',
-		group: '媒体',
+		id: 'fengbao',
+		name: '暴风资源去广告',
+		description: '移除暴风资源点播流里插播的广告分片，交给 IINA 播放',
+		group: 'IPTV',
 		icon: Scissors,
-		component: lazy(() => import('./hls-clean')),
+		component: lazy(() => import('./fengbao')),
 	},
 ]
 

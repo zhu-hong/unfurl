@@ -22,7 +22,7 @@ function formatSeconds(seconds: number): string {
 	return `${Math.max(0, seconds).toFixed(1)}s`
 }
 
-export function HLSClean() {
+export function FengbaoAdFilter() {
 	const [url, setUrl] = useState('')
 	const [loading, setLoading] = useState(false)
 	const [result, setResult] = useState<AnalyseResult | null>(null)

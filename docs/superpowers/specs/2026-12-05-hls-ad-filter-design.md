@@ -45,7 +45,7 @@
 
 ## 4. 方案对比
 
-**A. 只改写地址（选定）**。`/hls/:id/index.m3u8` 吐出改写后的播放列表，分片地址是源站绝对地址，IINA 直连源站取流。Unfurl 只处理几百行文本，视频流量不经过本机进程。已验证：把改写后的列表用本机 HTTP 服务吐出来，ffmpeg 跳到第 10 分钟能正常读，说明播放器接受这种结构（关键点是列表本身走 http，播放器就不会撞上 ffmpeg 的协议白名单）。
+**A. 只改写地址（选定）**。`/api/fengbao/playlist?url=…` 吐出改写后的播放列表，分片地址是源站绝对地址，IINA 直连源站取流。Unfurl 只处理几百行文本，视频流量不经过本机进程。已验证：把改写后的列表用本机 HTTP 服务吐出来，ffmpeg 跳到第 10 分钟能正常读，说明播放器接受这种结构（关键点是列表本身走 http，播放器就不会撞上 ffmpeg 的协议白名单）。
 
 **B. 全量转发**。分片也经 Unfurl 代取，能自带 UA/Referer，兼容防盗链源。被否：用户明确不要，且这个站的分片是公开静态文件，代取只会多一层开销和一个故障点。
 
@@ -64,7 +64,7 @@ internal/domain/hls/           播放列表解析、广告判定、地址改写�
 internal/usecase/hlsfilter/    分析（返回统计与播放地址）与取播放列表的用例，声明两个接口
 internal/repo/remoteplaylist/  拉取播放列表的 HTTP 实现
 internal/platform/player/      open -a IINA 的平台实现（darwin / 其他平台 stub）
-api/hls.go                     DTO、路由、错误码映射、CORS
+api/fengbao.go                 DTO、路由、错误码映射、CORS
 main.go                        组装：构造依赖、注入端口和本机基地址
 ```
 
@@ -73,12 +73,12 @@ main.go                        组装：构造依赖、注入端口和本机基�
 ### 5.2 接口
 
 ```
-GET  /api/hls/analyze?url=<源地址>   给界面用，返回 {"playUrl","stats":{...}}
-GET  /api/hls/playlist?url=<源地址>  给播放器用，返回过滤后的播放列表
-POST /api/hls/open                    req {"url":"http://127.0.0.1:12138/api/hls/playlist?url=..."}，调用系统打开 IINA
+GET  /api/fengbao/analyze?url=<源地址>   给界面用，返回 {"playUrl","stats":{...}}
+GET  /api/fengbao/playlist?url=<源地址>  给播放器用，返回过滤后的播放列表
+POST /api/fengbao/open                    req {"url":"http://127.0.0.1:12138/api/fengbao/playlist?url=..."}，调用系统打开 IINA
 ```
 
-`playUrl` 是 `http://127.0.0.1:12138/api/hls/playlist?url=<源地址编码>`，本身就能独立播放，不依赖任何服务端状态。
+`playUrl` 是 `http://127.0.0.1:12138/api/fengbao/playlist?url=<源地址编码>`，本身就能独立播放，不依赖任何服务端状态。
 
 错误统一 `{"error":{"code":"bad_url|upstream_error|invalid_playlist|unsupported|player_unavailable","message":"..."}}`，状态码 400 / 502 / 422 / 422 / 501。
 
@@ -110,16 +110,16 @@ POST /api/hls/open                    req {"url":"http://127.0.0.1:12138/api/hls
 
 `/api` 路由加 CORS 中间件：`Access-Control-Allow-Origin: *`、允许 `Content-Type`、处理 `OPTIONS` 预检。Wails 窗口的源和 `http://127.0.0.1:12138` 不同源，开发模式下 Vite 还跑在 :9245，必须有它。`/hls` 路由不需要 CORS，播放器不是浏览器。
 
-`/api/hls/open` 只校验 scheme 是 http/https，然后交给平台层打开，不做更多限制——这是用户选定的信任模型。
+`/api/fengbao/open` 只校验 scheme 是 http/https，然后交给平台层打开，不做更多限制——这是用户选定的信任模型。
 
 ### 5.6 前端
 
-- 工具注册表加一条：id `hls-clean`，名称「视频去广告」，分组「媒体」，图标用 `Scissors`。`Tool` 类型加可选 `component` 字段，`routes/tools/$toolId.tsx` 有这个字段就渲染，没有就保留现有"待实现"占位。侧边栏、命令面板、路由都不用改。
+- 工具注册表加一条：id `fengbao`，名称「暴风资源去广告」，分组「IPTV」，图标用 `Scissors`。工具只面向暴风资源，但规则仍是目录 + 关键词，换站需要改代码。`Tool` 类型加可选 `component` 字段，`routes/tools/$toolId.tsx` 有这个字段就渲染，没有就保留现有"待实现"占位。侧边栏、命令面板、路由都不用改。
 - 页面结构：
 
 ```
-视频去广告
-[ https://..../index.m3u8            ] [解析]
+暴风资源去广告
+[ https://v.fengbao14.com/..../index.m3u8 ] [解析]
 ────────────────────────────────────
 共 485 段 · 24:12          移除 1 段 · 25.8s
 http://127.0.0.1:12138/hls/k7q2.../index.m3u8  [复制]

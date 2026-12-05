@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 
-	"local/unfurl/internal/usecase/hlsfilter"
+	"local/unfurl/internal/usecase/fengbao"
 )
 
 // Launcher starts IINA, the player this app targets.
@@ -22,7 +22,7 @@ func New() *Launcher {
 // fail, which surfaces as ErrPlayerUnavailable so the UI can say so.
 func (*Launcher) Open(rawURL string) error {
 	if err := exec.Command("open", "-a", "IINA", rawURL).Run(); err != nil {
-		return fmt.Errorf("%w: %v", hlsfilter.ErrPlayerUnavailable, err)
+		return fmt.Errorf("%w: %v", fengbao.ErrPlayerUnavailable, err)
 	}
 	return nil
 }
