@@ -1,3 +1,4 @@
+import { toast } from '@/components/ui/toast'
 import { API_BASE } from '@/config/app'
 
 const REQUEST_TIMEOUT_MS = 35_000
@@ -20,8 +21,15 @@ export class ApiError extends Error {
 	}
 }
 
-// request calls a JSON endpoint. It owns the timeout, the error envelope and
-// the content-type check, so callers only see data or an ApiError.
+// fail reports an error once and stops the call: the toast is the user-facing
+// notice, the thrown ApiError is the control-flow signal for the caller.
+function fail(code: string, message: string, status?: number): never {
+	toast.add({ type: 'error', title: message })
+	throw new ApiError(code, message, status)
+}
+
+// request calls a JSON endpoint. It owns the timeout, the error toast, the
+// error envelope and the content-type check, so callers only handle success.
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	const controller = new AbortController()
 	const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
@@ -34,12 +42,9 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 		})
 	} catch {
 		if (controller.signal.aborted) {
-			throw new ApiError('timeout', '请求超时')
+			fail('timeout', '请求超时')
 		}
-		throw new ApiError(
-			'network_error',
-			'无法连接本机服务，请确认 Unfurl 正在运行',
-		)
+		fail('network_error', '无法连接本机服务，请确认 Unfurl 正在运行')
 	} finally {
 		clearTimeout(timer)
 	}
@@ -52,13 +57,13 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 			payload = undefined
 		}
 		if (payload?.error) {
-			throw new ApiError(
+			fail(
 				payload.error.code || 'unknown_error',
 				payload.error.message || `请求失败（HTTP ${response.status}）`,
 				response.status,
 			)
 		}
-		throw new ApiError(
+		fail(
 			'protocol_error',
 			`请求失败（HTTP ${response.status}）`,
 			response.status,
@@ -71,7 +76,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 	const contentType = response.headers.get('Content-Type') ?? ''
 	if (!contentType.includes('application/json')) {
-		throw new ApiError(
+		fail(
 			'protocol_error',
 			`响应不是 JSON（HTTP ${response.status}）`,
 			response.status,

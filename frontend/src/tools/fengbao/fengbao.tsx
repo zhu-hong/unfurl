@@ -46,10 +46,10 @@ export function FengbaoAdFilter() {
 				toast.add({ type: 'info', title: '没有发现可移除的广告分片' })
 			}
 		} catch (cause) {
-			const message = cause instanceof Error ? cause.message : '解析失败'
+			// The request interceptor already showed the error toast; keep the
+			// page's own state so the result area still explains what happened.
 			setResult(null)
-			setError(message)
-			toast.add({ type: 'error', title: message })
+			setError(cause instanceof Error ? cause.message : '解析失败')
 		} finally {
 			setLoading(false)
 		}
@@ -80,11 +80,8 @@ export function FengbaoAdFilter() {
 		if (!result) return
 		try {
 			await openInIINA(result.playUrl)
-		} catch (cause) {
-			toast.add({
-				type: 'error',
-				title: cause instanceof Error ? cause.message : '打开 IINA 失败',
-			})
+		} catch {
+			// The request interceptor already showed the error toast.
 		}
 	}
 
