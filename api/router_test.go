@@ -12,7 +12,7 @@ func TestRouterHealthz(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 
-	NewRouter(http.NotFoundHandler()).ServeHTTP(rec, req)
+	NewRouter(http.NotFoundHandler(), Deps{}).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
@@ -26,7 +26,7 @@ func TestRouterUnknownRouteReturns404(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/does-not-exist", nil)
 
-	NewRouter(http.NotFoundHandler()).ServeHTTP(rec, req)
+	NewRouter(http.NotFoundHandler(), Deps{}).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
@@ -47,7 +47,7 @@ func TestRouterRootServesWeb(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 
-	NewRouter(web).ServeHTTP(rec, req)
+	NewRouter(web, Deps{}).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
@@ -67,7 +67,7 @@ func TestRouterAPIBeatsWeb(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 
-	NewRouter(web).ServeHTTP(rec, req)
+	NewRouter(web, Deps{}).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
@@ -78,7 +78,7 @@ func TestRouterAPIBeatsWeb(t *testing.T) {
 // tag and Gin's release mode: packaged builds must not print debug output,
 // while development builds keep it.
 func TestRouterModeFollowsBuildTag(t *testing.T) {
-	NewRouter(http.NotFoundHandler())
+	NewRouter(http.NotFoundHandler(), Deps{})
 
 	if gin.Mode() != ginMode {
 		t.Fatalf("gin mode = %q, want %q", gin.Mode(), ginMode)

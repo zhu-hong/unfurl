@@ -5,14 +5,19 @@ import (
 	"embed"
 
 	"log"
+	"net/http"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"local/unfurl/api"
 	"local/unfurl/internal/platform/devtools"
+	"local/unfurl/internal/platform/player"
 	"local/unfurl/internal/platform/tray"
+	"local/unfurl/internal/repo/memsession"
+	"local/unfurl/internal/repo/remoteplaylist"
 	"local/unfurl/internal/server"
+	"local/unfurl/internal/usecase/hlsfilter"
 )
 
 // Wails uses Go's `embed` package to embed the frontend files into the binary.
@@ -39,6 +44,17 @@ var trayTemplateIcon []byte
 // httpAddr is the fixed address of the HTTP service. It listens for as long as
 // the app runs and is released on quit.
 const httpAddr = ":12138"
+
+// httpBaseURL is how the app addresses its own service. Players are handed this
+// form, so it stays loopback even though the listener accepts LAN traffic.
+const httpBaseURL = "http://127.0.0.1:12138"
+
+// playlistTimeout bounds a playlist fetch. Playlists are small; anything slower
+// is a dead source, not a slow one.
+const playlistTimeout = 15 * time.Second
+
+// sessionTTL is how long a filtered playlist stays playable after it is made.
+const sessionTTL = 6 * time.Hour
 
 // main function serves as the application's entry point. It initializes the application,
 // creates the main window, and runs the application until it exits.
@@ -98,9 +114,19 @@ func main() {
 	// Register the tray icon, its menu, and the hide-on-close hook.
 	tray.Setup(app, mainWindow, trayIcon, trayTemplateIcon)
 
+	// The ad filter: fetch a playlist, drop its ad segments, keep the result
+	// for the player to read back over the local service.
+	hlsService := hlsfilter.New(
+		remoteplaylist.New(&http.Client{Timeout: playlistTimeout}),
+		memsession.New(sessionTTL, time.Now),
+		player.New(),
+		httpBaseURL,
+		time.Now,
+	)
+
 	// Start the HTTP service before the UI runs. Binding happens here rather
 	// than in a goroutine so a port conflict fails fast.
-	httpServer := server.New(httpAddr, api.NewRouter(assetHandler))
+	httpServer := server.New(httpAddr, api.NewRouter(assetHandler, api.Deps{HLS: hlsService}))
 	if err := httpServer.Start(); err != nil {
 		log.Fatalf("failed to start http server: %v", err)
 	}

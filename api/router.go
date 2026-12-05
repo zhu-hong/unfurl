@@ -12,8 +12,8 @@ import (
 //
 // web serves everything the API routes do not claim. The application passes
 // the same asset handler it gives Wails, so the browser and the native window
-// read one copy of the frontend.
-func NewRouter(web http.Handler) *gin.Engine {
+// read one copy of the frontend. deps carries the usecases the routes call.
+func NewRouter(web http.Handler, deps Deps) *gin.Engine {
 	// Packaged builds run in release mode, wails3 dev keeps debug mode.
 	gin.SetMode(ginMode)
 
@@ -22,6 +22,7 @@ func NewRouter(web http.Handler) *gin.Engine {
 	engine.Use(gin.Recovery())
 
 	registerHealthRoutes(engine)
+	registerHLSRoutes(engine, deps)
 	registerStaticRoutes(engine)
 	registerWebRoutes(engine, web)
 

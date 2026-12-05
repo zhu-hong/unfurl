@@ -28,6 +28,14 @@ func registerStaticRoutes(r gin.IRouter) {
 // an unknown path still returns 404 instead of the app shell.
 func registerWebRoutes(r *gin.Engine, web http.Handler) {
 	r.NoRoute(func(c *gin.Context) {
+		// Preflights reach NoRoute because Gin only matches OPTIONS against
+		// routes that declared it. Answer them here for the API paths.
+		if isAPIPreflight(c) {
+			writeCORSHeaders(c)
+			c.AbortWithStatus(http.StatusNoContent)
+			return
+		}
+
 		// Gin marks unmatched requests as 404 before running this handler.
 		// Reset the status so the frontend handler decides: 200 for a file it
 		// has, 404 for one it does not.
