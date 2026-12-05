@@ -1,7 +1,7 @@
 # 本机 HTTP 响应协议设计
 
 日期：2026-12-05
-状态：待评审
+状态：已实施（2026-12-05）
 
 ## 1. 意图与原因
 
@@ -158,6 +158,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T>
 
 | 阶段 | 行为 |
 | --- | --- |
+| 任何失败分支 | 先弹 `type: 'error'` 的 toast（title 用 message），再抛出 `ApiError` |
 | fetch 被拒（连不上） | 抛 `ApiError('network_error', '无法连接本机服务，请确认 Unfurl 正在运行')` |
 | 超过 35 秒 | `AbortController` + `setTimeout` 中止，抛 `ApiError('timeout', '请求超时')` |
 | 非 2xx + 可解析错误信封 | 抛 `ApiError(code, message, status)`；信封缺字段时用 `unknown_error` 和 `请求失败（HTTP n）` |
@@ -166,9 +167,11 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T>
 | 2xx + `application/json` | 返回解析值 |
 | 2xx + 非 JSON | 抛 `ApiError('protocol_error', ...)`，不静默返回 Response |
 
+失败提示只在这一处弹。调用方不再自己弹 toast，catch 只做页面状态清理（清空旧结果、显示错误文字），错误提示的措辞由 `message` 决定。
+
 超时用 `AbortController` + `setTimeout`，不用 `AbortSignal.timeout`：少依赖一个 WebView 版本特性，行为也好写测试。
 
-`frontend/src/tools/fengbao/api.ts` 只保留业务类型和两个函数（`analyse`、`openInIINA`），从 `@/lib/http` 引 `request`。函数签名不变，`fengbao.tsx` 现有的 `catch (cause) { cause.message }` 不用改。
+`frontend/src/tools/fengbao/api.ts` 只保留业务类型和两个函数（`analyse`、`openInIINA`），从 `@/lib/http` 引 `request`。函数签名不变。`fengbao.tsx` 的 catch 只清理页面状态，不再弹 toast。
 
 ### 5.7 文件与改动点
 
