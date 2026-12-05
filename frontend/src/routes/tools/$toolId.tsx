@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
+import { Suspense } from 'react'
 import { Button } from '@/components/ui/button'
 import { getTool } from '@/tools/registry'
 
@@ -33,13 +34,11 @@ function ToolPage() {
 					<p className="text-sm text-muted-foreground">{tool.description}</p>
 				</div>
 			</div>
-			{ToolContent ? (
+			<Suspense
+				fallback={<p className="text-sm text-muted-foreground">加载中…</p>}
+			>
 				<ToolContent />
-			) : (
-				<div className="rounded-xl border border-dashed border-border p-8 text-sm text-muted-foreground">
-					工具内容待实现
-				</div>
-			)}
+			</Suspense>
 		</div>
 	)
 }
