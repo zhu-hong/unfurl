@@ -13,7 +13,7 @@ import (
 	"local/unfurl/internal/platform/devtools"
 	"local/unfurl/internal/platform/player"
 	"local/unfurl/internal/platform/tray"
-	"local/unfurl/internal/repo/remoteplaylist"
+	"local/unfurl/internal/repo/remotehttp"
 	"local/unfurl/internal/server"
 	"local/unfurl/internal/usecase/fengbao"
 )
@@ -112,7 +112,7 @@ func main() {
 	// The ad filter: fetch a playlist, drop its ad segments, serve the result
 	// from memory on every request. Nothing is stored between requests.
 	fengbaoService := fengbao.New(
-		remoteplaylist.New(remoteplaylist.NewClient(playlistTimeout)),
+		remotehttp.New(remotehttp.NewClient(playlistTimeout)),
 		player.New(),
 		httpBaseURL,
 	)

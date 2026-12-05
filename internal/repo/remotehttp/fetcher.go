@@ -1,6 +1,7 @@
-// Package remoteplaylist fetches HLS playlists over HTTP with the headers a
-// browser would send, so sources that check them still answer.
-package remoteplaylist
+// Package remotehttp fetches remote documents (playlists and HTML pages) over
+// HTTP with the headers a browser would send, so sources that check them still
+// answer.
+package remotehttp
 
 import (
 	"context"

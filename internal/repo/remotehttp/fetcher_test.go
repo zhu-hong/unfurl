@@ -1,4 +1,4 @@
-package remoteplaylist_test
+package remotehttp_test
 
 import (
 	"bytes"
@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"local/unfurl/internal/repo/remoteplaylist"
+	"local/unfurl/internal/repo/remotehttp"
 )
 
 func TestFetchSendsBrowserHeadersAndReturnsFinalURL(t *testing.T) {
@@ -20,7 +20,7 @@ func TestFetchSendsBrowserHeadersAndReturnsFinalURL(t *testing.T) {
 	}))
 	defer server.Close()
 
-	body, final, err := remoteplaylist.New(server.Client()).Fetch(context.Background(), server.URL+"/v/index.m3u8")
+	body, final, err := remotehttp.New(server.Client()).Fetch(context.Background(), server.URL+"/v/index.m3u8")
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -44,7 +44,7 @@ func TestFetchRejectsOversizedBody(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if _, _, err := remoteplaylist.New(server.Client()).Fetch(context.Background(), server.URL+"/index.m3u8"); err == nil {
+	if _, _, err := remotehttp.New(server.Client()).Fetch(context.Background(), server.URL+"/index.m3u8"); err == nil {
 		t.Fatal("oversized body accepted")
 	}
 }
@@ -55,7 +55,7 @@ func TestFetchReportsUpstreamStatus(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if _, _, err := remoteplaylist.New(server.Client()).Fetch(context.Background(), server.URL+"/index.m3u8"); err == nil {
+	if _, _, err := remotehttp.New(server.Client()).Fetch(context.Background(), server.URL+"/index.m3u8"); err == nil {
 		t.Fatal("404 accepted")
 	}
 }
@@ -67,8 +67,8 @@ func TestNewClientStopsAfterTooManyRedirects(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := remoteplaylist.NewClient(time.Second)
-	if _, _, err := remoteplaylist.New(client).Fetch(context.Background(), server.URL); err == nil {
+	client := remotehttp.NewClient(time.Second)
+	if _, _, err := remotehttp.New(client).Fetch(context.Background(), server.URL); err == nil {
 		t.Fatal("endless redirect accepted")
 	}
 }

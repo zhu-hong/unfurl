@@ -13,7 +13,7 @@ import (
 
 	"local/unfurl/api"
 	"local/unfurl/internal/platform/player"
-	"local/unfurl/internal/repo/remoteplaylist"
+	"local/unfurl/internal/repo/remotehttp"
 	"local/unfurl/internal/server"
 	"local/unfurl/internal/usecase/fengbao"
 )
@@ -75,7 +75,7 @@ func TestHTTPServiceServesFrontendAtRoot(t *testing.T) {
 // platform launcher; the test never calls it.
 func newTestFengbaoService() *fengbao.Service {
 	return fengbao.New(
-		remoteplaylist.New(remoteplaylist.NewClient(15*time.Second)),
+		remotehttp.New(remotehttp.NewClient(15*time.Second)),
 		player.New(),
 		"http://127.0.0.1:12138",
 	)
