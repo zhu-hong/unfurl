@@ -40,6 +40,37 @@ import {
 	updateSubscription,
 } from './api'
 
+const relativeTime = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' })
+
+// formatRelativeTime 用 timeago 的口吻；title 里再给绝对时间，悬停可查。
+function formatRelativeTime(value: string, now: number): string {
+	const date = new Date(value)
+	if (Number.isNaN(date.getTime())) {
+		return value
+	}
+	const seconds = Math.floor((date.getTime() - now) / 1000)
+	if (seconds >= 0) {
+		return '刚刚'
+	}
+	const abs = Math.abs(seconds)
+	if (abs < 60) {
+		return '刚刚'
+	}
+	if (abs < 3600) {
+		return relativeTime.format(-Math.floor(abs / 60), 'minute')
+	}
+	if (abs < 86400) {
+		return relativeTime.format(-Math.floor(abs / 3600), 'hour')
+	}
+	if (abs < 86400 * 30) {
+		return relativeTime.format(-Math.floor(abs / 86400), 'day')
+	}
+	if (abs < 86400 * 365) {
+		return relativeTime.format(-Math.floor(abs / (86400 * 30)), 'month')
+	}
+	return relativeTime.format(-Math.floor(abs / (86400 * 365)), 'year')
+}
+
 function formatTime(value: string): string {
 	const date = new Date(value)
 	if (Number.isNaN(date.getTime())) {
@@ -78,6 +109,7 @@ function ActionButton({
 
 type RowProps = {
 	sub: Subscription
+	now: number
 	busy: boolean
 	refreshing: boolean
 	saving: boolean
@@ -91,6 +123,7 @@ type RowProps = {
 
 function SubscriptionRow({
 	sub,
+	now,
 	busy,
 	refreshing,
 	saving,
@@ -136,7 +169,9 @@ function SubscriptionRow({
 				<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
 					<span>{sub.episodeCount} 个条目</span>
 					<span className="flex items-center gap-1">
-						更新于 {formatTime(sub.updatedAt)}
+						<span title={formatTime(sub.updatedAt)}>
+							上次抓取 {formatRelativeTime(sub.updatedAt, now)}
+						</span>
 						<ActionButton
 							label="更新"
 							size="icon-xs"
@@ -175,6 +210,12 @@ export function BfSubscriptions() {
 	const [savingId, setSavingId] = useState<string | null>(null)
 	const [copiedId, setCopiedId] = useState<string | null>(null)
 	const copiedTimer = useRef<number | null>(null)
+	const [now, setNow] = useState(() => Date.now())
+
+	useEffect(() => {
+		const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+		return () => window.clearInterval(timer)
+	}, [])
 
 	useEffect(() => {
 		return () => {
@@ -380,6 +421,7 @@ export function BfSubscriptions() {
 							<SubscriptionRow
 								key={sub.id}
 								sub={sub}
+								now={now}
 								busy={refreshingId !== null || savingId !== null}
 								refreshing={refreshingId === sub.id}
 								saving={savingId === sub.id}

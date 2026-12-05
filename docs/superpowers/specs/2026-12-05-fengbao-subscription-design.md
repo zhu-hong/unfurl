@@ -315,7 +315,7 @@ DTO：
 │ 背后 第二季                      27 个条目      │
 │ bfzy5.tv/index.php/vod/detail/id/161114.html │
 │                    [下载] [复制] [编辑] [删除] │
-│ 更新于 2026-12-05 12:30 [↻]                    │
+│ 上次抓取 3 分钟前 [↻]                         │
 └──────────────────────────────────────────────┘
 
 Wails 里下载会弹系统保存对话框；浏览器里直接打开下载链接。播放时 Unfurl 需要保持运行。
@@ -323,14 +323,14 @@ Wails 里下载会弹系统保存对话框；浏览器里直接打开下载链�
 
 - 数据走 SWR：key `/api/bf/subscriptions`，fetcher 用 `silent: true`，失败在页面里显示错误和「重试」。
 - 添加：`request` silent，失败在输入框下方就地显示；成功后清空输入、`mutate`。
-- 更新：按钮放在“更新于 …”那一行，POST refresh，行内按钮转圈；失败用默认 toast（没有就地位置）。
+- 更新：按钮放在“上次抓取 …”那一行，POST refresh，行内按钮转圈；失败用默认 toast（没有就地位置）。
 - 下载：Wails 里 POST save，按钮转圈等原生对话框；浏览器里直接 `window.open` 下载链接。成功不弹 toast，取消不提示。
 - 复制：复制 `playlistUrl(id)`；Wails 里动态 import Clipboard，浏览器用 `navigator.clipboard`；成功时图标变 Check 1.5 秒，失败只弹 error toast。
 - 编辑：Dialog 改名称/链接；链接变了提示会重新解析；保存中禁用；错误显示在 Dialog 里；成功后关闭并 `mutate`。
 - 删除：Dialog 确认，说明只删本机记录；成功后 `mutate`。
 - 加载：首次显示 2–3 行 Skeleton；空列表显示引导文案。
 - 不弹成功 toast。请求期间按钮禁用、转圈。
-- 时间显示 `YYYY-MM-DD HH:mm`（本地时区）。
+- 时间显示 timeago（`刚刚` / `3 分钟前` / `昨天` / `上个月`），用 `Intl.RelativeTimeFormat('zh-CN', {numeric:'auto'})`；悬停 title 给 `YYYY-MM-DD HH:mm` 绝对时间；页面每 30 秒刷新一次相对时间。
 - 不新增 shadcn 组件；用已有的 Card/Button/Input/Dialog/Skeleton/Tooltip/Separator。缺了再按项目规则装。
 
 ### 5.8 组装
