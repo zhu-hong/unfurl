@@ -143,7 +143,7 @@ function SubscriptionRow({
 							href={sub.url}
 							target="_blank"
 							rel="noreferrer"
-							className="block max-w-full truncate rounded-sm text-sm font-medium hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+							className="block max-w-full truncate rounded-sm text-sm font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
 							onClick={(event) => {
 								if (hasWails) {
 									event.preventDefault()

@@ -9,9 +9,11 @@ import {
 
 type Theme = 'light' | 'dark' | 'system'
 type Density = 'compact' | 'comfortable'
+type Radius = 'large' | 'small' | 'none'
 
 const THEME_KEY = 'unfurl-theme'
 const DENSITY_KEY = 'unfurl-density'
+const RADIUS_KEY = 'unfurl-radius'
 const DARK_QUERY = '(prefers-color-scheme: dark)'
 
 // View Transitions API 在旧 WebView 里没有，TS 的类型也未必覆盖，单独声明。
@@ -26,8 +28,10 @@ function prefersReducedMotion(): boolean {
 type Preferences = {
 	theme: Theme
 	density: Density
+	radius: Radius
 	setTheme: (theme: Theme) => void
 	setDensity: (density: Density) => void
+	setRadius: (radius: Radius) => void
 }
 
 const PreferencesContext = createContext<Preferences | null>(null)
@@ -58,6 +62,19 @@ function readDensity(): Density {
 	return 'compact'
 }
 
+function readRadius(): Radius {
+	try {
+		const stored = localStorage.getItem(RADIUS_KEY)
+		if (stored === 'large' || stored === 'small' || stored === 'none') {
+			return stored
+		}
+	} catch (cause) {
+		// 存储不可用时就回退到小圆角，但错误要留痕。
+		console.warn('读取圆角设置失败，回退到小圆角', cause)
+	}
+	return 'small'
+}
+
 function resolveTheme(theme: Theme): 'light' | 'dark' {
 	if (theme === 'system') {
 		return window.matchMedia(DARK_QUERY).matches ? 'dark' : 'light'
@@ -68,6 +85,7 @@ function resolveTheme(theme: Theme): 'light' | 'dark' {
 export function PreferencesProvider({ children }: { children: ReactNode }) {
 	const [theme, setThemeState] = useState<Theme>(readTheme)
 	const [density, setDensityState] = useState<Density>(readDensity)
+	const [radius, setRadiusState] = useState<Radius>(readRadius)
 	// 首帧直接换色，不播放切换动画。
 	const firstApply = useRef(true)
 
@@ -115,6 +133,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 		document.documentElement.dataset.density = density
 	}, [density])
 
+	useEffect(() => {
+		document.documentElement.dataset.radius = radius
+	}, [radius])
+
 	const setTheme = (next: Theme) => {
 		try {
 			localStorage.setItem(THEME_KEY, next)
@@ -135,13 +157,25 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 		setDensityState(next)
 	}
 
+	const setRadius = (next: Radius) => {
+		try {
+			localStorage.setItem(RADIUS_KEY, next)
+		} catch (cause) {
+			// 持久化失败不影响本次切换，下次启动会回到默认值。
+			console.warn('保存圆角设置失败', cause)
+		}
+		setRadiusState(next)
+	}
+
 	return (
 		<PreferencesContext.Provider
 			value={{
 				theme,
 				density,
+				radius,
 				setTheme,
 				setDensity,
+				setRadius,
 			}}
 		>
 			{children}

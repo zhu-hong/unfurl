@@ -1,4 +1,13 @@
-import { Monitor, Moon, Rows3, Rows4, Sun } from 'lucide-react'
+import {
+	Monitor,
+	Moon,
+	Radius,
+	Rows3,
+	Rows4,
+	Square,
+	SquareRoundCorner,
+	Sun,
+} from 'lucide-react'
 import { SettingsGroup } from '@/components/settings/settings-group'
 import { Button } from '@/components/ui/button'
 import { usePreferences } from '@/providers/preferences-provider'
@@ -14,8 +23,15 @@ const densityOptions = [
 	{ value: 'comfortable', label: '宽松', icon: Rows4 },
 ] as const
 
+const radiusOptions = [
+	{ value: 'large', label: '大', icon: Radius },
+	{ value: 'small', label: '小', icon: SquareRoundCorner },
+	{ value: 'none', label: '无', icon: Square },
+] as const
+
 export function AppearanceSection() {
-	const { theme, density, setTheme, setDensity } = usePreferences()
+	const { theme, density, radius, setTheme, setDensity, setRadius } =
+		usePreferences()
 
 	return (
 		<div className="space-y-6">
@@ -45,6 +61,23 @@ export function AppearanceSection() {
 							size="sm"
 							className="flex-1 gap-1.5"
 							onClick={() => setDensity(value)}
+						>
+							<Icon />
+							{label}
+						</Button>
+					))}
+				</div>
+			</SettingsGroup>
+
+			<SettingsGroup title="圆角">
+				<div className="flex gap-1.5">
+					{radiusOptions.map(({ value, label, icon: Icon }) => (
+						<Button
+							key={value}
+							variant={radius === value ? 'default' : 'outline'}
+							size="sm"
+							className="flex-1 gap-1.5"
+							onClick={() => setRadius(value)}
 						>
 							<Icon />
 							{label}

@@ -170,6 +170,14 @@ html[data-density="compact"] {
 	--text-4xl: 2rem;
 }
 
+html[data-radius="small"] {
+	--radius: 0.375rem;
+}
+
+html[data-radius="none"] {
+	--radius: 0;
+}
+
 html[data-sidebar-resizing="true"] [data-slot="sidebar-gap"],
 html[data-sidebar-resizing="true"] [data-slot="sidebar-container"] {
 	transition: none;
