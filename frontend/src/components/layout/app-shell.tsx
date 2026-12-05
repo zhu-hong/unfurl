@@ -6,7 +6,7 @@ import { AppHeader } from '@/components/layout/app-header'
 import { AppSidebar } from '@/components/layout/app-sidebar'
 import { SettingsDialog } from '@/components/settings/settings-dialog'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
-import { Toaster } from '@/components/ui/sonner'
+import { Toaster } from '@/components/ui/toast'
 
 const MIN_SIDEBAR_WIDTH = 220
 const MAX_SIDEBAR_WIDTH = 380
@@ -102,28 +102,29 @@ export function AppShell() {
 	}, [])
 
 	return (
-		<SidebarProvider
-			open={sidebarOpen}
-			onOpenChange={setSidebarOpen}
-			style={
-				{
-					'--sidebar-width': `${sidebarWidth}px`,
-				} as React.CSSProperties
-			}
-		>
-			<AppSidebar
-				onOpenSettings={() => setSettingsOpen(true)}
-				onResizeStart={startResize}
-			/>
-			<SidebarInset className="h-svh overflow-hidden">
-				<AppHeader onOpenCommand={() => setCommandOpen(true)} />
-				<div className="min-h-0 flex-1 overflow-auto">
-					<Outlet />
-				</div>
-			</SidebarInset>
-			<CommandMenu open={commandOpen} onOpenChange={setCommandOpen} />
-			<SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
-			<Toaster />
-		</SidebarProvider>
+		<Toaster>
+			<SidebarProvider
+				open={sidebarOpen}
+				onOpenChange={setSidebarOpen}
+				style={
+					{
+						'--sidebar-width': `${sidebarWidth}px`,
+					} as React.CSSProperties
+				}
+			>
+				<AppSidebar
+					onOpenSettings={() => setSettingsOpen(true)}
+					onResizeStart={startResize}
+				/>
+				<SidebarInset className="h-svh overflow-hidden">
+					<AppHeader onOpenCommand={() => setCommandOpen(true)} />
+					<div className="min-h-0 flex-1 overflow-auto">
+						<Outlet />
+					</div>
+				</SidebarInset>
+				<CommandMenu open={commandOpen} onOpenChange={setCommandOpen} />
+				<SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+			</SidebarProvider>
+		</Toaster>
 	)
 }

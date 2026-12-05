@@ -1,10 +1,10 @@
 import { Copy, Loader2, Play } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { toast } from '@/components/ui/toast'
 import { createSession, openInIINA, type SessionResult } from '@/lib/hls-api'
 
 const isMac =
@@ -32,15 +32,18 @@ export function HLSClean() {
 			const session = await createSession(trimmed)
 			setResult(session)
 			if (session.stats.dropped > 0) {
-				toast.success(`已移除 ${session.stats.dropped} 段广告`)
+				toast.add({
+					type: 'success',
+					title: `已移除 ${session.stats.dropped} 段广告`,
+				})
 			} else {
-				toast.info('没有发现可移除的广告分片')
+				toast.add({ type: 'info', title: '没有发现可移除的广告分片' })
 			}
 		} catch (cause) {
 			const message = cause instanceof Error ? cause.message : '解析失败'
 			setResult(null)
 			setError(message)
-			toast.error(message)
+			toast.add({ type: 'error', title: message })
 		} finally {
 			setLoading(false)
 		}
@@ -50,9 +53,9 @@ export function HLSClean() {
 		if (!result) return
 		try {
 			await navigator.clipboard.writeText(result.playUrl)
-			toast.success('地址已复制')
+			toast.add({ type: 'success', title: '地址已复制' })
 		} catch {
-			toast.error('复制失败，请手动选中地址')
+			toast.add({ type: 'error', title: '复制失败，请手动选中地址' })
 		}
 	}
 
@@ -61,7 +64,10 @@ export function HLSClean() {
 		try {
 			await openInIINA(result.playUrl)
 		} catch (cause) {
-			toast.error(cause instanceof Error ? cause.message : '打开 IINA 失败')
+			toast.add({
+				type: 'error',
+				title: cause instanceof Error ? cause.message : '打开 IINA 失败',
+			})
 		}
 	}
 
