@@ -8,11 +8,15 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 )
 
 // userAgent is a current desktop Chrome string. Some sources reject empty or
 // bot-looking agents.
 const userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+// maxRedirects bounds a redirect chain, matching the design's five.
+const maxRedirects = 5
 
 // maxPlaylistSize caps the body. A real playlist is a few hundred kilobytes;
 // anything past this is an error page or a runaway response.
@@ -23,9 +27,23 @@ type Fetcher struct {
 	client *http.Client
 }
 
-// New builds a fetcher around client. Callers own timeouts and redirects.
+// New builds a fetcher around client.
 func New(client *http.Client) *Fetcher {
 	return &Fetcher{client: client}
+}
+
+// NewClient builds the HTTP client the app uses for playlists: a bounded
+// timeout and a bounded redirect chain.
+func NewClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
+			if len(via) >= maxRedirects {
+				return fmt.Errorf("stopped after %d redirects", maxRedirects)
+			}
+			return nil
+		},
+	}
 }
 
 // Fetch returns the body and the URL it was finally served from, which is what

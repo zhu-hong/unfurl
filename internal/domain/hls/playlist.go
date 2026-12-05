@@ -43,8 +43,7 @@ type Variant struct {
 }
 
 var (
-	bandwidthPattern = regexp.MustCompile(`BANDWIDTH=(\d+)`)
-	uriAttribute     = regexp.MustCompile(`URI="([^"]*)"`)
+	uriAttribute = regexp.MustCompile(`URI="([^"]*)"`)
 )
 
 // IsMaster reports whether text is a master playlist, which lists renditions
@@ -66,11 +65,7 @@ func ParseMaster(text string, base *url.URL) ([]Variant, error) {
 	for _, line := range lines {
 		switch {
 		case strings.HasPrefix(line, "#EXT-X-STREAM-INF"):
-			match := bandwidthPattern.FindStringSubmatch(line)
-			bandwidth = 0
-			if match != nil {
-				bandwidth, _ = strconv.Atoi(match[1])
-			}
+			bandwidth = parseBandwidth(line)
 			expectURI = true
 		case strings.HasPrefix(line, "#"):
 			// Other tags do not describe a rendition.
@@ -85,16 +80,47 @@ func ParseMaster(text string, base *url.URL) ([]Variant, error) {
 	return variants, nil
 }
 
-// BestVariant picks the highest-bandwidth rendition, or the zero Variant when
-// the list is empty.
+// BestVariant picks the highest-bandwidth rendition. A list without BANDWIDTH
+// attributes yields its first rendition rather than an empty one.
 func BestVariant(vs []Variant) Variant {
-	best := Variant{}
-	for _, v := range vs {
+	if len(vs) == 0 {
+		return Variant{}
+	}
+	best := vs[0]
+	for _, v := range vs[1:] {
 		if v.Bandwidth > best.Bandwidth {
 			best = v
 		}
 	}
 	return best
+}
+
+// HasExternalRenditions reports a master playlist that points at separate audio
+// or subtitle renditions. Their segments live in another playlist, so every
+// variant here would play without that stream.
+func HasExternalRenditions(text string) bool {
+	for _, line := range splitLines(text) {
+		if strings.HasPrefix(line, "#EXT-X-MEDIA:") && strings.Contains(line, `URI="`) {
+			return true
+		}
+	}
+	return false
+}
+
+// parseBandwidth reads BANDWIDTH from a STREAM-INF attribute list. A substring
+// match would pick up AVERAGE-BANDWIDTH, which is a different attribute.
+func parseBandwidth(line string) int {
+	attributes := strings.TrimPrefix(line, "#EXT-X-STREAM-INF:")
+	for _, attribute := range strings.Split(attributes, ",") {
+		key, value, ok := strings.Cut(strings.TrimSpace(attribute), "=")
+		if !ok || key != "BANDWIDTH" {
+			continue
+		}
+		if bandwidth, err := strconv.Atoi(strings.Trim(strings.TrimSpace(value), `"`)); err == nil {
+			return bandwidth
+		}
+	}
+	return 0
 }
 
 // ParseMedia parses a media playlist. Segment and key URIs are resolved against

@@ -87,3 +87,36 @@ func TestParseMediaIgnoresUnpairedURIs(t *testing.T) {
 		t.Fatalf("segments = %+v", segs)
 	}
 }
+
+func TestParseMasterIgnoresAverageBandwidth(t *testing.T) {
+	base, _ := url.Parse("https://example.com/v/index.m3u8")
+	text := "#EXTM3U\n#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=100000,BANDWIDTH=5000000\nhigh/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=3000000\nmid/index.m3u8\n"
+	vs, err := ParseMaster(text, base)
+	if err != nil {
+		t.Fatalf("ParseMaster: %v", err)
+	}
+	if best := BestVariant(vs); best.Bandwidth != 5000000 || !strings.HasSuffix(best.URI, "high/index.m3u8") {
+		t.Fatalf("best = %+v", best)
+	}
+}
+
+func TestBestVariantWithoutBandwidthFallsBackToFirst(t *testing.T) {
+	base, _ := url.Parse("https://example.com/v/index.m3u8")
+	vs, err := ParseMaster("#EXTM3U\n#EXT-X-STREAM-INF:CODECS=\"avc1\"\na/index.m3u8\n#EXT-X-STREAM-INF:CODECS=\"avc1\"\nb/index.m3u8\n", base)
+	if err != nil {
+		t.Fatalf("ParseMaster: %v", err)
+	}
+	if best := BestVariant(vs); best.URI != "https://example.com/v/a/index.m3u8" {
+		t.Fatalf("best = %+v", best)
+	}
+}
+
+func TestHasExternalRenditions(t *testing.T) {
+	withAudio := "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",NAME=\"zh\",URI=\"audio/zh.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=800000,AUDIO=\"aac\"\nv/index.m3u8\n"
+	if !HasExternalRenditions(withAudio) {
+		t.Fatal("audio rendition not detected")
+	}
+	if HasExternalRenditions("#EXTM3U\n#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID=\"cc\",NAME=\"en\",INSTREAM-ID=\"CC1\"\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nv/index.m3u8\n") {
+		t.Fatal("in-band captions reported as external")
+	}
+}

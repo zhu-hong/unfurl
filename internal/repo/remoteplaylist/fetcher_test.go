@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"local/unfurl/internal/repo/remoteplaylist"
 )
@@ -56,5 +57,18 @@ func TestFetchReportsUpstreamStatus(t *testing.T) {
 
 	if _, _, err := remoteplaylist.New(server.Client()).Fetch(context.Background(), server.URL+"/index.m3u8"); err == nil {
 		t.Fatal("404 accepted")
+	}
+}
+
+func TestNewClientStopsAfterTooManyRedirects(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, server.URL+"/next", http.StatusFound)
+	}))
+	defer server.Close()
+
+	client := remoteplaylist.NewClient(time.Second)
+	if _, _, err := remoteplaylist.New(client).Fetch(context.Background(), server.URL); err == nil {
+		t.Fatal("endless redirect accepted")
 	}
 }

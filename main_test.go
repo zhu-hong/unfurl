@@ -76,7 +76,7 @@ func TestHTTPServiceServesFrontendAtRoot(t *testing.T) {
 // platform launcher; the test never calls it.
 func newTestHLSService() *hlsfilter.Service {
 	return hlsfilter.New(
-		remoteplaylist.New(&http.Client{Timeout: 15 * time.Second}),
+		remoteplaylist.New(remoteplaylist.NewClient(15*time.Second)),
 		memsession.New(6*time.Hour, time.Now),
 		player.New(),
 		"http://127.0.0.1:12138",

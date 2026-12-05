@@ -5,7 +5,6 @@ import (
 	"embed"
 
 	"log"
-	"net/http"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -117,7 +116,7 @@ func main() {
 	// The ad filter: fetch a playlist, drop its ad segments, keep the result
 	// for the player to read back over the local service.
 	hlsService := hlsfilter.New(
-		remoteplaylist.New(&http.Client{Timeout: playlistTimeout}),
+		remoteplaylist.New(remoteplaylist.NewClient(playlistTimeout)),
 		memsession.New(sessionTTL, time.Now),
 		player.New(),
 		httpBaseURL,

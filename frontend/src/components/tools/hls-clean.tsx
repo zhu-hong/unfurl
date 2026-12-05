@@ -1,3 +1,4 @@
+import { Clipboard } from '@wailsio/runtime'
 import { Copy, Loader2, Play } from 'lucide-react'
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -14,6 +15,11 @@ function formatDuration(seconds: number): string {
 	const total = Math.max(0, Math.round(seconds))
 	const minutes = Math.floor(total / 60)
 	return `${minutes}:${String(total % 60).padStart(2, '0')}`
+}
+
+// Removed time is short and its decimals matter, so it does not use m:ss.
+function formatSeconds(seconds: number): string {
+	return `${Math.max(0, seconds).toFixed(1)}s`
 }
 
 export function HLSClean() {
@@ -51,6 +57,17 @@ export function HLSClean() {
 
 	const copyPlayURL = async () => {
 		if (!result) return
+		// The packaged window runs on wails://, where the browser clipboard API
+		// is unavailable. The runtime clipboard works in both the window and a
+		// browser tab, so try it first and keep the browser API as a fallback.
+		try {
+			await Clipboard.SetText(result.playUrl)
+			toast.add({ type: 'success', title: '地址已复制' })
+			return
+		} catch {
+			// No Wails bridge; fall through to the browser clipboard.
+		}
+
 		try {
 			await navigator.clipboard.writeText(result.playUrl)
 			toast.add({ type: 'success', title: '地址已复制' })
@@ -112,12 +129,12 @@ export function HLSClean() {
 				<Card>
 					<CardHeader className="flex-row items-center justify-between gap-3">
 						<CardTitle className="text-sm font-medium">
-							共 {result.stats.kept} 段 ·{' '}
-							{formatDuration(result.stats.keptDuration)}
+							共 {result.stats.segments} 段 ·{' '}
+							{formatDuration(result.stats.sourceDuration)}
 						</CardTitle>
 						<Badge variant={result.stats.dropped > 0 ? 'default' : 'secondary'}>
 							{result.stats.dropped > 0
-								? `移除 ${result.stats.dropped} 段 · ${formatDuration(
+								? `移除 ${result.stats.dropped} 段 · ${formatSeconds(
 										result.stats.sourceDuration - result.stats.keptDuration,
 									)}`
 								: '未发现广告'}

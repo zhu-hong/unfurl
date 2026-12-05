@@ -159,3 +159,16 @@ func TestOpenPassesURLToLauncher(t *testing.T) {
 		t.Fatalf("opened = %v", launcher.opened)
 	}
 }
+
+func TestCreateRejectsMasterWithSeparateAudio(t *testing.T) {
+	src := &fakeSource{
+		body:  []byte("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",NAME=\"zh\",URI=\"audio/zh.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=800000,AUDIO=\"aac\"\nv/index.m3u8\n"),
+		final: mustURL(t, "https://example.com/v/index.m3u8"),
+	}
+	if _, err := newService(src, &fakeLauncher{}).Create(context.Background(), "https://example.com/v/index.m3u8"); !errors.Is(err, hlsfilter.ErrUnsupported) {
+		t.Fatalf("err = %v, want ErrUnsupported", err)
+	}
+	if src.calls != 1 {
+		t.Fatalf("fetched %d times, want 1", src.calls)
+	}
+}

@@ -100,6 +100,11 @@ func (s *Service) Create(ctx context.Context, rawURL string) (Result, error) {
 	}
 
 	if hls.IsMaster(string(body)) {
+		// A master that lists audio or subtitle renditions keeps their segments
+		// in another playlist; filtering one variant would play without them.
+		if hls.HasExternalRenditions(string(body)) {
+			return Result{}, fmt.Errorf("%w: the playlist uses separate audio or subtitle renditions", ErrUnsupported)
+		}
 		variants, err := hls.ParseMaster(string(body), final)
 		if err != nil {
 			return Result{}, fmt.Errorf("%w: %v", ErrInvalidPlaylist, err)

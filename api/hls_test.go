@@ -141,7 +141,9 @@ func TestPlaylistUnknownSessionReturns404(t *testing.T) {
 }
 
 func TestOpenEndpointMapsPlayerUnavailable(t *testing.T) {
-	engine := newTestEngine(t, httptest.NewServer(http.NotFoundHandler()), &stubLauncher{err: hlsfilter.ErrPlayerUnavailable})
+	upstream := httptest.NewServer(http.NotFoundHandler())
+	defer upstream.Close()
+	engine := newTestEngine(t, upstream, &stubLauncher{err: hlsfilter.ErrPlayerUnavailable})
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/hls/open", strings.NewReader(`{"url":"http://127.0.0.1:12138/hls/x/index.m3u8"}`))
@@ -153,5 +155,65 @@ func TestOpenEndpointMapsPlayerUnavailable(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "player_unavailable") {
 		t.Fatalf("body = %s", rec.Body.String())
+	}
+}
+
+func TestCreateSessionMapsPlaylistErrors(t *testing.T) {
+	cases := []struct {
+		name     string
+		upstream int
+		body     string
+		want     int
+		code     string
+	}{
+		{
+			name:     "invalid playlist",
+			upstream: http.StatusOK,
+			body:     "<html>403 Forbidden</html>",
+			want:     http.StatusUnprocessableEntity,
+			code:     "invalid_playlist",
+		},
+		{
+			name:     "live stream",
+			upstream: http.StatusOK,
+			body:     "#EXTM3U\n#EXTINF:2,\n0000000.ts\n",
+			want:     http.StatusUnprocessableEntity,
+			code:     "unsupported",
+		},
+		{
+			name:     "separate audio rendition",
+			upstream: http.StatusOK,
+			body:     "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",NAME=\"zh\",URI=\"audio/zh.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=800000,AUDIO=\"aac\"\nv/index.m3u8\n",
+			want:     http.StatusUnprocessableEntity,
+			code:     "unsupported",
+		},
+		{
+			name:     "upstream status",
+			upstream: http.StatusNotFound,
+			want:     http.StatusBadGateway,
+			code:     "upstream_error",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.upstream)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer upstream.Close()
+
+			engine := newTestEngine(t, upstream, &stubLauncher{})
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/api/hls/sessions", strings.NewReader(`{"url":"`+upstream.URL+`/index.m3u8"}`))
+			req.Header.Set("Content-Type", "application/json")
+			engine.ServeHTTP(rec, req)
+
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.want, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), tc.code) {
+				t.Fatalf("body = %s, want code %q", rec.Body.String(), tc.code)
+			}
+		})
 	}
 }
