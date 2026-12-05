@@ -41,6 +41,7 @@
 | UI 范围 | 只做单集解析，不做历史记录 | 用户 |
 | 状态反馈 | 错误用 toast，解析中用 loading | 用户 |
 | 技术栈 | 沿用现有 gin + Wails + React，不引入新框架 | 用户 |
+| 会话 | 不维护会话：播放地址把源地址放在 query 里，每次请求现拉现过滤 | 用户（第三稿改定） |
 
 ## 4. 方案对比
 
@@ -60,9 +61,8 @@
 
 ```
 internal/domain/hls/           播放列表解析、广告判定、地址改写（纯逻辑，无 IO）
-internal/usecase/hlsfilter/    会话创建与播放列表取用的用例编排，声明两个接口
+internal/usecase/hlsfilter/    分析（返回统计与播放地址）与取播放列表的用例，声明两个接口
 internal/repo/remoteplaylist/  拉取播放列表的 HTTP 实现
-internal/repo/memsession/      内存会话存储
 internal/platform/player/      open -a IINA 的平台实现（darwin / 其他平台 stub）
 api/hls.go                     DTO、路由、错误码映射、CORS
 main.go                        组装：构造依赖、注入端口和本机基地址
@@ -73,15 +73,14 @@ main.go                        组装：构造依赖、注入端口和本机基�
 ### 5.2 接口
 
 ```
-POST /api/hls/sessions
-  req  {"url": "https://.../index.m3u8"}
-  resp 201 {"id","playUrl","stats":{"segments","kept","dropped","sourceDuration","keptDuration","warnings":[]}}
-
-GET  /hls/:id/index.m3u8          改写后的播放列表，Content-Type: application/vnd.apple.mpegurl
-POST /api/hls/open                req {"url":"http://127.0.0.1:12138/hls/..."}，调用系统打开 IINA
+GET  /api/hls/analyze?url=<源地址>   给界面用，返回 {"playUrl","stats":{...}}
+GET  /api/hls/playlist?url=<源地址>  给播放器用，返回过滤后的播放列表
+POST /api/hls/open                    req {"url":"http://127.0.0.1:12138/api/hls/playlist?url=..."}，调用系统打开 IINA
 ```
 
-错误统一 `{"error":{"code":"bad_url|upstream_error|invalid_playlist|not_found|unsupported|player_unavailable","message":"..."}}`，状态码 400 / 502 / 422 / 404 / 422 / 501。
+`playUrl` 是 `http://127.0.0.1:12138/api/hls/playlist?url=<源地址编码>`，本身就能独立播放，不依赖任何服务端状态。
+
+错误统一 `{"error":{"code":"bad_url|upstream_error|invalid_playlist|unsupported|player_unavailable","message":"..."}}`，状态码 400 / 502 / 422 / 422 / 501。
 
 `playUrl` 由后端拼绝对地址，基地址从组装处注入，测试里换成本地 httptest 的地址。
 
@@ -98,12 +97,12 @@ POST /api/hls/open                req {"url":"http://127.0.0.1:12138/hls/..."}�
 - 清理 `#EXT-X-DISCONTINUITY`：在原列表里紧邻的分片有被删的，这个标记一并删掉（两个保留分片之间的标记保留），避免删广告后留下无意义的时间戳跳变。
 - 改写：保留的分片 URI 换成解析后的源站绝对地址。相对地址按播放列表最终地址（跟随重定向后的）解析。
 
-### 5.4 拉取与会话
+### 5.4 拉取与播放地址
 
 - 拉播放列表：浏览器 UA、`Referer: <源站 origin>/`、不带 cookie、超时 15 秒、跟随重定向最多 5 次、响应上限 4 MB。实测这个站两种请求头都不校验，带上是为别的站留余地。
 - 只允许 http/https 输入；其它 scheme 直接 400。
-- 进程内 `map[string]*Session`，id 为 12 字节随机数的 base32。会话保存源地址、改写后的播放列表、创建时间；TTL 6 小时，写入时顺带清理过期项，不起后台 goroutine。
-- 会话在内存里，应用重启后已交给 IINA 的地址失效，播放中重启 Unfurl 会中断播放。
+- 不存任何状态：每次请求都重新拉源 m3u8、过滤、返回。播放地址随取随用，没有有效期，应用重启也不影响已复制出去的地址。
+- 代价：打开播放地址时多一次源站请求；源地址以编码形式出现在播放器地址与播放历史里。
 
 ### 5.5 监听与 CORS
 
@@ -138,7 +137,7 @@ http://127.0.0.1:12138/hls/k7q2.../index.m3u8  [复制]
 ## 6. 测试与验证
 
 - domain：表驱动覆盖正常过滤、关键词命中、目录规则、主播放列表选路、超过一半被判广告时回退、孤立 DISCONTINUITY 清理、直播流拒绝、相对地址按最终地址解析。
-- usecase：用 fake 下载器/存储/播放器覆盖成功、上游 404、超时、非法地址、会话不存在。
+- usecase：用 fake 下载器/播放器覆盖成功、上游 404、超时、非法地址、主列表跟随与拒绝分支。
 - api：用 `httptest` 起一个假源站（播放列表 + 两个分片），验证 201 响应字段、返回的播放列表里分片是源站绝对地址、CORS 预检、404/422 分支。
 - 回归夹具：把示例地址抓到的真实播放列表存进 `internal/domain/hls/testdata/`，断言 485 段里删掉 9 段、移除时长 25.76 秒、保留 476 段。
 - 手工验收：`wails3 dev` 打开页面，贴入 `https://v.fengbao14.com/video/JOJOdeqimiaomaoxianbiaomayelang/d097a2328f0a/index.m3u8`，点「用 IINA 播放」，跳到 5:00 前后确认没有广告，总时长从 24:12 变成 23:47。
@@ -148,10 +147,11 @@ http://127.0.0.1:12138/hls/k7q2.../index.m3u8  [复制]
 - 规则依赖"广告分片不在播放列表目录下"这一现状。源站换 CDN 结构或把广告放进同一目录时失效；保护规则会拦住误删，但广告会漏过去，此时 UI 显示 0 段移除。
 - 源站如果要求 Referer 才能取分片，直连方案播不了，只能改回转发。
 - IINA 只在 macOS 存在；Windows 上按钮隐藏，只能复制地址给别的播放器。
+- 播放地址里带着编码后的源地址，长度随源地址增长，会出现在 IINA 的播放历史里。
 - 端口仍是固定 12138，被占用时应用启动失败（沿用现有行为）。
 
 ## 8. 留给构建者
 
 - 具体的 Go 包内文件切分和函数签名。
 - sonner 与现有 shadcn/Base UI 组件的接入细节，以及 toast 的文案措辞。
-- 会话是否在播放器关闭后提前回收（本设计只在 TTL 到期时回收）。
+- 播放地址里的源地址是否要做短链或混淆（现在直接是 URL 编码）。

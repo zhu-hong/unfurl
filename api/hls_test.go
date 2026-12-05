@@ -4,13 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
-	"local/unfurl/internal/repo/memsession"
 	"local/unfurl/internal/repo/remoteplaylist"
 	"local/unfurl/internal/usecase/hlsfilter"
 )
@@ -19,53 +18,50 @@ type stubLauncher struct{ err error }
 
 func (s *stubLauncher) Open(string) error { return s.err }
 
+const adPlaylist = "#EXTM3U\n#EXTINF:2,\n0000000.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:3,\n/video/adjump/time/1.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2,\n0000001.ts\n#EXT-X-ENDLIST\n"
+
 func newTestService(source hlsfilter.PlaylistSource, launcher hlsfilter.Launcher) *hlsfilter.Service {
-	return hlsfilter.New(source, memsession.New(time.Hour, time.Now), launcher, "http://127.0.0.1:12138", time.Now)
+	return hlsfilter.New(source, launcher, "http://127.0.0.1:12138")
 }
 
-func newTestEngine(t *testing.T, upstream *httptest.Server, launcher hlsfilter.Launcher) *gin.Engine {
-	t.Helper()
-	svc := newTestService(remoteplaylist.New(upstream.Client()), launcher)
-	return NewRouter(http.NotFoundHandler(), Deps{HLS: svc})
+func newTestEngine(upstream *httptest.Server, launcher hlsfilter.Launcher) *gin.Engine {
+	return NewRouter(http.NotFoundHandler(), Deps{HLS: newTestService(remoteplaylist.New(upstream.Client()), launcher)})
 }
 
-func TestCreateSessionEndpoint(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("#EXTM3U\n#EXTINF:2,\n0000000.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:3,\n/video/adjump/time/1.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2,\n0000001.ts\n#EXT-X-ENDLIST\n"))
+func newPlaylistServer(body string, status int) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
 	}))
-	defer upstream.Close()
+}
 
-	engine := newTestEngine(t, upstream, &stubLauncher{})
-
+// analyse asks the API to filter source and returns the decoded response.
+func analyse(t *testing.T, engine *gin.Engine, source string) (int, analyseResponse, string) {
+	t.Helper()
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/hls/sessions", strings.NewReader(`{"url":"`+upstream.URL+`/index.m3u8"}`))
-	req.Header.Set("Content-Type", "application/json")
-	engine.ServeHTTP(rec, req)
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/hls/analyze?url="+url.QueryEscape(source), nil))
 
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	var body analyseResponse
+	if rec.Code == http.StatusOK {
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
 	}
+	return rec.Code, body, rec.Body.String()
+}
 
-	var body struct {
-		ID      string `json:"id"`
-		PlayURL string `json:"playUrl"`
-		Stats   struct {
-			Segments       int      `json:"segments"`
-			Kept           int      `json:"kept"`
-			Dropped        int      `json:"dropped"`
-			SourceDuration float64  `json:"sourceDuration"`
-			KeptDuration   float64  `json:"keptDuration"`
-			Warnings       []string `json:"warnings"`
-		} `json:"stats"`
+func TestAnalyseEndpoint(t *testing.T) {
+	upstream := newPlaylistServer(adPlaylist, http.StatusOK)
+	defer upstream.Close()
+	engine := newTestEngine(upstream, &stubLauncher{})
+
+	status, body, raw := analyse(t, engine, upstream.URL+"/index.m3u8")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", status, raw)
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if body.ID == "" {
-		t.Fatal("empty id")
-	}
-	if body.PlayURL != "http://127.0.0.1:12138/hls/"+body.ID+"/index.m3u8" {
-		t.Fatalf("playUrl = %q", body.PlayURL)
+	want := "http://127.0.0.1:12138/api/hls/playlist?url=" + url.QueryEscape(upstream.URL+"/index.m3u8")
+	if body.PlayURL != want {
+		t.Fatalf("playUrl = %q, want %q", body.PlayURL, want)
 	}
 	if body.Stats.Segments != 3 || body.Stats.Dropped != 1 || body.Stats.Kept != 2 {
 		t.Fatalf("stats = %+v", body.Stats)
@@ -73,11 +69,29 @@ func TestCreateSessionEndpoint(t *testing.T) {
 	if body.Stats.Warnings == nil {
 		t.Fatal("warnings is null, want []")
 	}
+}
 
-	rec = httptest.NewRecorder()
-	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hls/"+body.ID+"/index.m3u8", nil))
+// The advertised play URL has to work on its own: that is the whole point of
+// dropping sessions.
+func TestPlayURLServesFilteredPlaylist(t *testing.T) {
+	upstream := newPlaylistServer(adPlaylist, http.StatusOK)
+	defer upstream.Close()
+	engine := newTestEngine(upstream, &stubLauncher{})
+
+	_, body, raw := analyse(t, engine, upstream.URL+"/index.m3u8")
+	if body.PlayURL == "" {
+		t.Fatalf("no playUrl in %s", raw)
+	}
+
+	parsed, err := url.Parse(body.PlayURL)
+	if err != nil {
+		t.Fatalf("parse playUrl: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, parsed.RequestURI(), nil))
+
 	if rec.Code != http.StatusOK {
-		t.Fatalf("playlist status = %d", rec.Code)
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	if ct := rec.Header().Get("Content-Type"); ct != "application/vnd.apple.mpegurl" {
 		t.Fatalf("content-type = %q", ct)
@@ -90,13 +104,25 @@ func TestCreateSessionEndpoint(t *testing.T) {
 	}
 }
 
+func TestAnalyseMissingURLEndpoint(t *testing.T) {
+	engine := newTestEngine(newPlaylistServer("", http.StatusOK), &stubLauncher{})
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/hls/analyze", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+	if !strings.Contains(rec.Body.String(), "bad_url") {
+		t.Fatalf("body = %s", rec.Body.String())
+	}
+}
+
 func TestCORSPreflight(t *testing.T) {
 	engine := NewRouter(http.NotFoundHandler(), Deps{})
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodOptions, "/api/hls/sessions", nil)
+	req := httptest.NewRequest(http.MethodOptions, "/api/hls/analyze", nil)
 	req.Header.Set("Origin", "wails://wails")
-	req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+	req.Header.Set("Access-Control-Request-Method", http.MethodGet)
 	engine.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusNoContent {
@@ -110,43 +136,13 @@ func TestCORSPreflight(t *testing.T) {
 	}
 }
 
-func TestCreateSessionRejectsBadBody(t *testing.T) {
-	engine := NewRouter(http.NotFoundHandler(), Deps{HLS: newTestService(nil, &stubLauncher{})})
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/hls/sessions", strings.NewReader("{"))
-	req.Header.Set("Content-Type", "application/json")
-	engine.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
-	}
-	if !strings.Contains(rec.Body.String(), "bad_url") {
-		t.Fatalf("body = %s", rec.Body.String())
-	}
-}
-
-func TestPlaylistUnknownSessionReturns404(t *testing.T) {
-	engine := NewRouter(http.NotFoundHandler(), Deps{HLS: newTestService(nil, &stubLauncher{})})
-
-	rec := httptest.NewRecorder()
-	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hls/nope/index.m3u8", nil))
-
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
-	}
-	if !strings.Contains(rec.Body.String(), "not_found") {
-		t.Fatalf("body = %s", rec.Body.String())
-	}
-}
-
 func TestOpenEndpointMapsPlayerUnavailable(t *testing.T) {
-	upstream := httptest.NewServer(http.NotFoundHandler())
+	upstream := newPlaylistServer("", http.StatusOK)
 	defer upstream.Close()
-	engine := newTestEngine(t, upstream, &stubLauncher{err: hlsfilter.ErrPlayerUnavailable})
+	engine := newTestEngine(upstream, &stubLauncher{err: hlsfilter.ErrPlayerUnavailable})
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/hls/open", strings.NewReader(`{"url":"http://127.0.0.1:12138/hls/x/index.m3u8"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/hls/open", strings.NewReader(`{"url":"http://127.0.0.1:12138/api/hls/playlist?url=x"}`))
 	req.Header.Set("Content-Type", "application/json")
 	engine.ServeHTTP(rec, req)
 
@@ -158,7 +154,7 @@ func TestOpenEndpointMapsPlayerUnavailable(t *testing.T) {
 	}
 }
 
-func TestCreateSessionMapsPlaylistErrors(t *testing.T) {
+func TestAnalyseMapsPlaylistErrors(t *testing.T) {
 	cases := []struct {
 		name     string
 		upstream int
@@ -196,17 +192,12 @@ func TestCreateSessionMapsPlaylistErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(tc.upstream)
-				_, _ = w.Write([]byte(tc.body))
-			}))
+			upstream := newPlaylistServer(tc.body, tc.upstream)
 			defer upstream.Close()
 
-			engine := newTestEngine(t, upstream, &stubLauncher{})
+			engine := newTestEngine(upstream, &stubLauncher{})
 			rec := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodPost, "/api/hls/sessions", strings.NewReader(`{"url":"`+upstream.URL+`/index.m3u8"}`))
-			req.Header.Set("Content-Type", "application/json")
-			engine.ServeHTTP(rec, req)
+			engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/hls/analyze?url="+url.QueryEscape(upstream.URL+"/index.m3u8"), nil))
 
 			if rec.Code != tc.want {
 				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.want, rec.Body.String())

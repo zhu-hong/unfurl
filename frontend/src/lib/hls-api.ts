@@ -9,8 +9,7 @@ export type Stats = {
 	warnings: string[]
 }
 
-export type SessionResult = {
-	id: string
+export type AnalyseResult = {
 	playUrl: string
 	stats: Stats
 }
@@ -22,14 +21,10 @@ type ErrorPayload = {
 	}
 }
 
-async function postJSON<T>(path: string, body: unknown): Promise<T> {
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	let response: Response
 	try {
-		response = await fetch(API_BASE + path, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(body),
-		})
+		response = await fetch(API_BASE + path, init)
 	} catch {
 		throw new Error('无法连接本机服务，请确认 Unfurl 正在运行')
 	}
@@ -52,10 +47,18 @@ async function postJSON<T>(path: string, body: unknown): Promise<T> {
 	return (await response.json()) as T
 }
 
-export function createSession(url: string): Promise<SessionResult> {
-	return postJSON<SessionResult>('/api/hls/sessions', { url })
+// analyse asks the service to filter the playlist. The returned playUrl carries
+// the source address in its query, so no session has to be kept.
+export function analyse(url: string): Promise<AnalyseResult> {
+	return request<AnalyseResult>(
+		`/api/hls/analyze?url=${encodeURIComponent(url)}`,
+	)
 }
 
 export function openInIINA(url: string): Promise<void> {
-	return postJSON<void>('/api/hls/open', { url })
+	return request<void>('/api/hls/open', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ url }),
+	})
 }

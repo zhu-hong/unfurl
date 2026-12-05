@@ -13,7 +13,6 @@ import (
 	"local/unfurl/internal/platform/devtools"
 	"local/unfurl/internal/platform/player"
 	"local/unfurl/internal/platform/tray"
-	"local/unfurl/internal/repo/memsession"
 	"local/unfurl/internal/repo/remoteplaylist"
 	"local/unfurl/internal/server"
 	"local/unfurl/internal/usecase/hlsfilter"
@@ -51,9 +50,6 @@ const httpBaseURL = "http://127.0.0.1:12138"
 // playlistTimeout bounds a playlist fetch. Playlists are small; anything slower
 // is a dead source, not a slow one.
 const playlistTimeout = 15 * time.Second
-
-// sessionTTL is how long a filtered playlist stays playable after it is made.
-const sessionTTL = 6 * time.Hour
 
 // main function serves as the application's entry point. It initializes the application,
 // creates the main window, and runs the application until it exits.
@@ -113,14 +109,12 @@ func main() {
 	// Register the tray icon, its menu, and the hide-on-close hook.
 	tray.Setup(app, mainWindow, trayIcon, trayTemplateIcon)
 
-	// The ad filter: fetch a playlist, drop its ad segments, keep the result
-	// for the player to read back over the local service.
+	// The ad filter: fetch a playlist, drop its ad segments, serve the result
+	// from memory on every request. Nothing is stored between requests.
 	hlsService := hlsfilter.New(
 		remoteplaylist.New(remoteplaylist.NewClient(playlistTimeout)),
-		memsession.New(sessionTTL, time.Now),
 		player.New(),
 		httpBaseURL,
-		time.Now,
 	)
 
 	// Start the HTTP service before the UI runs. Binding happens here rather

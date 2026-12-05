@@ -6,7 +6,11 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
-import { createSession, openInIINA, type SessionResult } from '@/lib/hls-api'
+import {
+	type AnalyseResult,
+	analyse as analyseSource,
+	openInIINA,
+} from '@/lib/hls-api'
 
 const isMac =
 	typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac')
@@ -25,7 +29,7 @@ function formatSeconds(seconds: number): string {
 export function HLSClean() {
 	const [url, setUrl] = useState('')
 	const [loading, setLoading] = useState(false)
-	const [result, setResult] = useState<SessionResult | null>(null)
+	const [result, setResult] = useState<AnalyseResult | null>(null)
 	const [error, setError] = useState<string | null>(null)
 
 	const analyse = async () => {
@@ -35,12 +39,12 @@ export function HLSClean() {
 		setLoading(true)
 		setError(null)
 		try {
-			const session = await createSession(trimmed)
-			setResult(session)
-			if (session.stats.dropped > 0) {
+			const analysed = await analyseSource(trimmed)
+			setResult(analysed)
+			if (analysed.stats.dropped > 0) {
 				toast.add({
 					type: 'success',
-					title: `已移除 ${session.stats.dropped} 段广告`,
+					title: `已移除 ${analysed.stats.dropped} 段广告`,
 				})
 			} else {
 				toast.add({ type: 'info', title: '没有发现可移除的广告分片' })

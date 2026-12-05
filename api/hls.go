@@ -15,10 +15,6 @@ type Deps struct {
 	HLS *hlsfilter.Service
 }
 
-type createSessionRequest struct {
-	URL string `json:"url"`
-}
-
 type openRequest struct {
 	URL string `json:"url"`
 }
@@ -32,8 +28,7 @@ type statsDTO struct {
 	Warnings       []string `json:"warnings"`
 }
 
-type createSessionResponse struct {
-	ID      string   `json:"id"`
+type analyseResponse struct {
 	PlayURL string   `json:"playUrl"`
 	Stats   statsDTO `json:"stats"`
 }
@@ -47,43 +42,37 @@ type errorResponse struct {
 	Error errorBody `json:"error"`
 }
 
-// registerHLSRoutes mounts the ad-filter API and the playlist it hands to a
-// player. The CORS middleware only covers the API group: players are not
-// browsers and do not send preflights.
+// registerHLSRoutes mounts the ad-filter API. The player-facing playlist route
+// takes the source address as a query parameter, so no session has to be kept
+// between analysing a playlist and playing it. The CORS middleware only covers
+// the /api group: players are not browsers and send no preflights.
 func registerHLSRoutes(engine *gin.Engine, deps Deps) {
 	api := engine.Group("/api")
 	api.Use(corsMiddleware())
-	api.POST("/hls/sessions", createSession(deps))
+	api.GET("/hls/analyze", analysePlaylist(deps))
+	api.GET("/hls/playlist", servePlaylist(deps))
 	api.POST("/hls/open", openInPlayer(deps))
-
-	engine.GET("/hls/:id/index.m3u8", servePlaylist(deps))
 }
 
-func createSession(deps Deps) gin.HandlerFunc {
+// analysePlaylist reports what filtering would remove and the URL to play.
+func analysePlaylist(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var request createSessionRequest
-		if err := c.ShouldBindJSON(&request); err != nil || request.URL == "" {
-			abortWithError(c, http.StatusBadRequest, "bad_url", "request body must be {\"url\": \"http(s)://...\"}")
-			return
-		}
-
-		result, err := deps.HLS.Create(c.Request.Context(), request.URL)
+		result, err := deps.HLS.Analyse(c.Request.Context(), c.Query("url"))
 		if err != nil {
 			abortWithUsecaseError(c, err)
 			return
 		}
-
-		c.JSON(http.StatusCreated, createSessionResponse{
-			ID:      result.ID,
+		c.JSON(http.StatusOK, analyseResponse{
 			PlayURL: result.PlayURL,
 			Stats:   newStatsDTO(result.Stats),
 		})
 	}
 }
 
+// servePlaylist answers the URL handed to the player: the filtered playlist.
 func servePlaylist(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		body, err := deps.HLS.Playlist(c.Param("id"))
+		body, err := deps.HLS.Playlist(c.Request.Context(), c.Query("url"))
 		if err != nil {
 			abortWithUsecaseError(c, err)
 			return
@@ -99,7 +88,6 @@ func openInPlayer(deps Deps) gin.HandlerFunc {
 			abortWithError(c, http.StatusBadRequest, "bad_url", "request body must be {\"url\": \"http(s)://...\"}")
 			return
 		}
-
 		if err := deps.HLS.Open(request.URL); err != nil {
 			abortWithUsecaseError(c, err)
 			return
@@ -135,8 +123,6 @@ func abortWithUsecaseError(c *gin.Context, err error) {
 		abortWithError(c, http.StatusUnprocessableEntity, "invalid_playlist", err.Error())
 	case errors.Is(err, hlsfilter.ErrUnsupported):
 		abortWithError(c, http.StatusUnprocessableEntity, "unsupported", err.Error())
-	case errors.Is(err, hlsfilter.ErrNotFound):
-		abortWithError(c, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, hlsfilter.ErrPlayerUnavailable):
 		abortWithError(c, http.StatusNotImplemented, "player_unavailable", err.Error())
 	default:

@@ -13,7 +13,6 @@ import (
 
 	"local/unfurl/api"
 	"local/unfurl/internal/platform/player"
-	"local/unfurl/internal/repo/memsession"
 	"local/unfurl/internal/repo/remoteplaylist"
 	"local/unfurl/internal/server"
 	"local/unfurl/internal/usecase/hlsfilter"
@@ -77,9 +76,7 @@ func TestHTTPServiceServesFrontendAtRoot(t *testing.T) {
 func newTestHLSService() *hlsfilter.Service {
 	return hlsfilter.New(
 		remoteplaylist.New(remoteplaylist.NewClient(15*time.Second)),
-		memsession.New(6*time.Hour, time.Now),
 		player.New(),
 		"http://127.0.0.1:12138",
-		time.Now,
 	)
 }

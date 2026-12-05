@@ -5,10 +5,9 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"strings"
 	"testing"
-	"time"
 
-	"local/unfurl/internal/repo/memsession"
 	"local/unfurl/internal/usecase/hlsfilter"
 )
 
@@ -41,28 +40,35 @@ func mustURL(t *testing.T, raw string) *url.URL {
 }
 
 func newService(src hlsfilter.PlaylistSource, launcher hlsfilter.Launcher) *hlsfilter.Service {
-	return hlsfilter.New(src, memsession.New(time.Hour, time.Now), launcher, "http://127.0.0.1:12138", time.Now)
+	return hlsfilter.New(src, launcher, "http://127.0.0.1:12138")
 }
 
-func TestCreateFiltersAndStoresSession(t *testing.T) {
+const adPlaylist = "#EXTM3U\n#EXTINF:2,\n0000000.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:3,\n/video/adjump/time/1.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2,\n0000001.ts\n#EXT-X-ENDLIST\n"
+
+func TestAnalyseFiltersPlaylist(t *testing.T) {
 	src := &fakeSource{
-		body:  []byte("#EXTM3U\n#EXTINF:2,\n0000000.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:3,\n/video/adjump/time/1.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2,\n0000001.ts\n#EXT-X-ENDLIST\n"),
+		body:  []byte(adPlaylist),
 		final: mustURL(t, "https://example.com/v/index.m3u8"),
 	}
-	svc := newService(src, &fakeLauncher{})
-
-	res, err := svc.Create(context.Background(), "https://example.com/v/index.m3u8")
+	res, err := newService(src, &fakeLauncher{}).Analyse(context.Background(), "https://example.com/v/index.m3u8")
 	if err != nil {
-		t.Fatalf("Create: %v", err)
+		t.Fatalf("Analyse: %v", err)
 	}
 	if res.Stats.Segments != 3 || res.Stats.Dropped != 1 || res.Stats.Kept != 2 {
 		t.Fatalf("stats = %+v", res.Stats)
 	}
-	if res.PlayURL != "http://127.0.0.1:12138/hls/"+res.ID+"/index.m3u8" {
-		t.Fatalf("playUrl = %q", res.PlayURL)
+	want := "http://127.0.0.1:12138/api/hls/playlist?url=https%3A%2F%2Fexample.com%2Fv%2Findex.m3u8"
+	if res.PlayURL != want {
+		t.Fatalf("playUrl = %q, want %q", res.PlayURL, want)
 	}
+}
 
-	body, err := svc.Playlist(res.ID)
+func TestPlaylistReturnsFilteredBody(t *testing.T) {
+	src := &fakeSource{
+		body:  []byte(adPlaylist),
+		final: mustURL(t, "https://example.com/v/index.m3u8"),
+	}
+	body, err := newService(src, &fakeLauncher{}).Playlist(context.Background(), "https://example.com/v/index.m3u8")
 	if err != nil {
 		t.Fatalf("Playlist: %v", err)
 	}
@@ -74,7 +80,7 @@ func TestCreateFiltersAndStoresSession(t *testing.T) {
 	}
 }
 
-func TestCreateErrors(t *testing.T) {
+func TestAnalyseErrors(t *testing.T) {
 	base := mustURL(t, "https://example.com/v/index.m3u8")
 	cases := []struct {
 		name string
@@ -87,20 +93,22 @@ func TestCreateErrors(t *testing.T) {
 		{"upstream fails", "https://example.com/v/index.m3u8", &fakeSource{err: errors.New("boom")}, hlsfilter.ErrUpstream},
 		{"not a playlist", "https://example.com/v/index.m3u8", &fakeSource{body: []byte("<html>"), final: base}, hlsfilter.ErrInvalidPlaylist},
 		{"live stream", "https://example.com/v/index.m3u8", &fakeSource{body: []byte("#EXTM3U\n#EXTINF:2,\n0000000.ts\n"), final: base}, hlsfilter.ErrUnsupported},
+		{
+			"separate audio rendition",
+			"https://example.com/v/index.m3u8",
+			&fakeSource{
+				body:  []byte("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",NAME=\"zh\",URI=\"audio/zh.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=800000,AUDIO=\"aac\"\nv/index.m3u8\n"),
+				final: base,
+			},
+			hlsfilter.ErrUnsupported,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := newService(tc.src, &fakeLauncher{}).Create(context.Background(), tc.url); !errors.Is(err, tc.want) {
+			if _, err := newService(tc.src, &fakeLauncher{}).Analyse(context.Background(), tc.url); !errors.Is(err, tc.want) {
 				t.Fatalf("err = %v, want %v", err, tc.want)
 			}
 		})
-	}
-}
-
-func TestPlaylistUnknownSession(t *testing.T) {
-	svc := newService(&fakeSource{}, &fakeLauncher{})
-	if _, err := svc.Playlist("nope"); !errors.Is(err, hlsfilter.ErrNotFound) {
-		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
 }
 
@@ -121,14 +129,14 @@ func (s *scriptedSource) Fetch(_ context.Context, raw string) ([]byte, *url.URL,
 	return s.media, final, nil
 }
 
-func TestCreateFollowsMasterPlaylist(t *testing.T) {
+func TestAnalyseFollowsMasterPlaylist(t *testing.T) {
 	src := &scriptedSource{
 		master: []byte("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2500000\nhigh/index.m3u8\n"),
 		media:  []byte("#EXTM3U\n#EXTINF:2,\n0000000.ts\n#EXTINF:2,\n0000001.ts\n#EXT-X-ENDLIST\n"),
 	}
-	res, err := newService(src, &fakeLauncher{}).Create(context.Background(), "https://example.com/v/index.m3u8")
+	res, err := newService(src, &fakeLauncher{}).Analyse(context.Background(), "https://example.com/v/index.m3u8")
 	if err != nil {
-		t.Fatalf("Create: %v", err)
+		t.Fatalf("Analyse: %v", err)
 	}
 	if src.calls != 2 || src.urls[1] != "https://example.com/v/high/index.m3u8" {
 		t.Fatalf("fetches = %d %v", src.calls, src.urls)
@@ -152,23 +160,27 @@ func TestOpenRefusesNonHTTPURLs(t *testing.T) {
 func TestOpenPassesURLToLauncher(t *testing.T) {
 	launcher := &fakeLauncher{}
 	svc := newService(&fakeSource{}, launcher)
-	if err := svc.Open("http://127.0.0.1:12138/hls/x/index.m3u8"); err != nil {
+	target := "http://127.0.0.1:12138/api/hls/playlist?url=https%3A%2F%2Fexample.com%2Fv%2Findex.m3u8"
+	if err := svc.Open(target); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if len(launcher.opened) != 1 || launcher.opened[0] != "http://127.0.0.1:12138/hls/x/index.m3u8" {
+	if len(launcher.opened) != 1 || launcher.opened[0] != target {
 		t.Fatalf("opened = %v", launcher.opened)
 	}
 }
 
-func TestCreateRejectsMasterWithSeparateAudio(t *testing.T) {
-	src := &fakeSource{
-		body:  []byte("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",NAME=\"zh\",URI=\"audio/zh.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=800000,AUDIO=\"aac\"\nv/index.m3u8\n"),
-		final: mustURL(t, "https://example.com/v/index.m3u8"),
+func TestPlayURLRoundTripsThroughURLEncoding(t *testing.T) {
+	source := "https://example.com/v/a b/index.m3u8?token=x&y=1"
+	playURL := hlsfilter.New(&fakeSource{}, &fakeLauncher{}, "http://127.0.0.1:12138").PlayURL(source)
+
+	parsed, err := url.Parse(playURL)
+	if err != nil {
+		t.Fatalf("parse playUrl: %v", err)
 	}
-	if _, err := newService(src, &fakeLauncher{}).Create(context.Background(), "https://example.com/v/index.m3u8"); !errors.Is(err, hlsfilter.ErrUnsupported) {
-		t.Fatalf("err = %v, want ErrUnsupported", err)
+	if got := parsed.Query().Get("url"); got != source {
+		t.Fatalf("decoded url = %q, want %q", got, source)
 	}
-	if src.calls != 1 {
-		t.Fatalf("fetched %d times, want 1", src.calls)
+	if !strings.HasPrefix(playURL, "http://127.0.0.1:12138/api/hls/playlist?url=") {
+		t.Fatalf("playUrl = %q", playURL)
 	}
 }
