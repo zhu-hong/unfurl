@@ -43,6 +43,16 @@ wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CG
 - Dock 显示旧名是 LaunchServices 缓存：`lsregister -u <旧路径>`，必要时 `killall Dock`。
 - 项目级 skill 在 `.dsh/skills/shadcn`，只对本仓库生效；需要项目状态时手动跑 `shadcn info --json`。
 
+## 本机 HTTP 响应协议
+
+`/api/**` 的响应遵守 [响应协议](docs/superpowers/specs/2026-12-05-api-response-protocol-design.md)：
+
+- 成功：2xx + 业务对象本身，不加信封；204 表示无内容。
+- 失败：非 2xx + `{"error":{"code":"...","message":"..."}}`。code 形如 `<域>_<原因>`，发布后不改；message 只保证可展示，不保证稳定。
+- 例外：Content-Type 非 JSON 的端点（目前只有 `/api/fengbao/playlist`）成功时不套信封，出错时仍返回 JSON 错误信封。
+- 新增或修改 `/api` 路由，必须同步登记到 `api/protocol_test.go` 的 `apiEndpoints`，并跑 `go test ./api`。
+- 前端不直接 fetch，一律走 `frontend/src/lib/http.ts` 的 `request<T>`。
+
 ## 更新
 
 - 前端 `pnpm update --latest`，Go `go get -u ./... && go mod tidy`，改完跑 `wails3 package` 和 `wails3 build GOOS=windows GOARCH=amd64`。
