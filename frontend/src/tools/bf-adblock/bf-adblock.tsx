@@ -6,11 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
-import { openInIINA } from '@/lib/player'
+import { canUseIINA, openInIINA } from '@/lib/player'
 import { type AnalyseResult, analyse as analyseSource } from './api'
-
-const isMac =
-	typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac')
 
 function formatDuration(seconds: number): string {
 	const total = Math.max(0, Math.round(seconds))
@@ -107,8 +104,8 @@ export function BfAdBlock() {
 		try {
 			await openInIINA(result.playUrl)
 		} catch (cause) {
-			// request 已经弹过错误 toast，这里只补控制台痕迹。
 			console.error('打开 IINA 失败', cause)
+			toast.add({ type: 'error', title: '打开 IINA 失败' })
 		} finally {
 			setPlaying(false)
 		}
@@ -198,7 +195,7 @@ export function BfAdBlock() {
 							</Button>
 						</div>
 						<div className="flex gap-2">
-							{isMac ? (
+							{canUseIINA() ? (
 								<Button
 									onClick={() => void play()}
 									disabled={loading || playing}

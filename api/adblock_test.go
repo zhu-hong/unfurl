@@ -127,24 +127,6 @@ func TestCORSPreflight(t *testing.T) {
 	}
 }
 
-func TestOpenEndpointMapsPlayerUnavailable(t *testing.T) {
-	upstream := newPlaylistServer("", http.StatusOK)
-	defer upstream.Close()
-	engine := newTestEngine(upstream, &stubLauncher{err: adblock.ErrPlayerUnavailable})
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/bf/adblock/open", strings.NewReader(`{"url":"http://127.0.0.1:12138/api/bf/adblock/playlist?url=x"}`))
-	req.Header.Set("Content-Type", "application/json")
-	engine.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNotImplemented {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	if got := decodeError(t, rec).Code; got != CodeAdBlockPlayerUnavailable {
-		t.Fatalf("code = %q, want %q (body %s)", got, CodeAdBlockPlayerUnavailable, rec.Body.String())
-	}
-}
-
 func TestAnalyseMapsPlaylistErrors(t *testing.T) {
 	cases := []struct {
 		name     string

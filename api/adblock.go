@@ -17,10 +17,6 @@ type Deps struct {
 	Subscriptions *subscription.Service
 }
 
-type openRequest struct {
-	URL string `json:"url"`
-}
-
 type statsDTO struct {
 	Segments       int      `json:"segments"`
 	Kept           int      `json:"kept"`
@@ -43,7 +39,6 @@ func registerAdBlockRoutes(engine *gin.Engine, deps Deps) {
 	api := engine.Group("/api")
 	api.GET("/bf/adblock/analyze", analysePlaylist(deps))
 	api.GET("/bf/adblock/playlist", servePlaylist(deps))
-	api.POST("/bf/adblock/open", openInPlayer(deps))
 }
 
 // analysePlaylist reports what filtering would remove and the URL to play.
@@ -70,25 +65,6 @@ func servePlaylist(deps Deps) gin.HandlerFunc {
 			return
 		}
 		c.Data(http.StatusOK, "application/vnd.apple.mpegurl", body)
-	}
-}
-
-func openInPlayer(deps Deps) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		var request openRequest
-		if err := c.ShouldBindJSON(&request); err != nil {
-			abortWithError(c, http.StatusBadRequest, CodeBadRequest, "request body must be a JSON object")
-			return
-		}
-		if request.URL == "" {
-			abortWithError(c, http.StatusBadRequest, CodeAdBlockBadURL, "request body must be {\"url\": \"http(s)://...\"}")
-			return
-		}
-		if err := deps.AdBlock.Open(request.URL); err != nil {
-			abortWithUsecaseError(c, err)
-			return
-		}
-		c.Status(http.StatusNoContent)
 	}
 }
 
@@ -119,8 +95,6 @@ func abortWithUsecaseError(c *gin.Context, err error) {
 		abortWithError(c, http.StatusUnprocessableEntity, CodeAdBlockInvalidPlaylist, err.Error())
 	case errors.Is(err, adblock.ErrUnsupported):
 		abortWithError(c, http.StatusUnprocessableEntity, CodeAdBlockUnsupported, err.Error())
-	case errors.Is(err, adblock.ErrPlayerUnavailable):
-		abortWithError(c, http.StatusNotImplemented, CodeAdBlockPlayerUnavailable, err.Error())
 	default:
 		abortWithError(c, http.StatusInternalServerError, CodeInternal, "unexpected error")
 	}

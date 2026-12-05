@@ -107,11 +107,13 @@
 ```
 internal/domain/bfzy/                        详情页解析，纯函数
 internal/domain/bfzy/testdata/               真实页面裁剪后的夹具
-internal/usecase/subscription/               订阅用例：增删改查、更新、导出、下载
+internal/usecase/subscription/               订阅用例：新增、删除、刷新、导出、原生保存
 internal/repo/subscriptions/                 JSON 文件存储
 internal/repo/remotehttp/                    通用远程文本抓取（由 remoteplaylist 改名）
 internal/platform/filesaver/                 原生保存对话框 + 写文件
+internal/service/player.go                  Wails binding：OpenInIINA
 api/subscriptions.go                         HTTP 路由、DTO、错误映射、m3u 下载端点
+frontend/src/lib/player.ts                   Wails binding / IINA 可用性判断
 frontend/src/tools/bf-subscriptions/    页面、接口封装、子组件
 ```
 
@@ -326,9 +328,8 @@ Wails 里下载会弹系统保存对话框；浏览器里直接打开下载链�
 - 下载：Wails 里 POST save，按钮转圈等原生对话框；浏览器里直接 `window.open` 下载链接。成功不弹 toast，取消不提示。
 - 复制：复制 `playlistUrl(id)`；Wails 里动态 import Clipboard，浏览器用 `navigator.clipboard`；成功时图标变 Check 1.5 秒，失败只弹 error toast。
 - 标题是详情页链接：浏览器里 `<a target="_blank">` 开新标签页；Wails 里 `preventDefault` 后动态 import `Browser.OpenURL` 交给系统浏览器，失败弹 error toast。
-- 播放：仅 macOS 显示。POST `/api/bf/adblock/open`，把 `playlistUrl(id, true)`（不带 attachment）交给 IINA；按钮转圈，失败弹 error toast。Windows 和普通浏览器里不出现这个按钮。
+- 播放：只在 Wails 窗口 + macOS 显示。通过 Wails binding `PlayerService.OpenInIINA` 把 `playlistUrl(id, true)`（不带 attachment）交给 IINA，不走 HTTP；按钮转圈，失败弹 error toast。浏览器、局域网访问和 Windows 里都不出现这个按钮。
 - 删除：Dialog 确认，说明只删本机记录；成功后 `mutate()`。
-- 删除：Dialog 确认，说明只删本机记录；成功后 `mutate`。
 - 加载：首次显示 2–3 行 Skeleton；空列表显示引导文案。
 - 不弹成功 toast。请求期间按钮禁用、转圈。
 - 时间显示 timeago（`刚刚` / `3 分钟前` / `昨天` / `上个月`），用 `Intl.RelativeTimeFormat('zh-CN', {numeric:'auto'})`；悬停 title 给 `YYYY-MM-DD HH:mm` 绝对时间；页面每 30 秒刷新一次相对时间。
@@ -343,6 +344,7 @@ Wails 里下载会弹系统保存对话框；浏览器里直接打开下载链�
 - `filesaver.New()`。
 - `subscription.New(source, store, filesaver.New(), httpBaseURL)`。
 - `api.Deps` 加 `Subscriptions`。
+- `app.RegisterService(application.NewService(service.NewPlayer(adblockService)))`，只给 Wails 窗口用，HTTP 不再暴露打开播放器接口。
 
 `remoteplaylist` → `remotehttp` 的改名同步改 `main.go`、`api/adblock_test.go` 的 import 和注释；行为不变。
 
@@ -359,7 +361,7 @@ usecase：
 
 - 添加：解析、默认名称、去重、坏链接、上游错误、页面没有播放列表。
 - 刷新：集数增加、名称同步页面标题；标题为空保留旧名；失败保留旧记录。
-- 播放：把 `playlistUrl(id, true)` 交给 IINA；失败返回错误，不影响订阅数据。inline 地址不返回 attachment。
+- 播放：Wails binding 把 `playlistUrl(id, true)` 交给 IINA；失败返回错误，不影响订阅数据。inline 地址不返回 attachment。非 Wails 不显示按钮。
 - 导出：`#EXTM3U`、无 logo、无 `group-title`、URL 编码、结尾换行。
 - 保存：成功、取消、写失败。
 - 浏览器下载端点：200、`audio/x-mpegurl`、`Content-Disposition` 带 UTF-8 文件名、body 和 `Export` 一致；不存在 404 JSON。

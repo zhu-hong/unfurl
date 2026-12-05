@@ -47,7 +47,7 @@ Unfurl 的前端通过 `http://127.0.0.1:12138` 调本机服务，不走 Wails b
 | 错误码是否加域前缀 | 加，`adblock_bad_url` 这种形式 | 我（前端还没消费 code，现在改零成本；多工具后无前缀的 `bad_url` 会撞） |
 | 协议版本 | 不加版本头、不做协商；破坏性变更直接换路径（如 `/api/v2/`） | 我（前后端同包发布，版本协商没有消费方） |
 | 前端超时 | 35 秒 | 我（analyse 最坏两次上游拉取，每次 15 秒，见 `main.go` 的 `playlistTimeout`） |
-| OPTIONS 预检 | `corsMiddleware` 提到 `engine.Use`，在路由分派前应答 | 我（gin 开启 405 后，`OPTIONS /api/bf/adblock/open` 会精确命中已注册路径、被判方法不匹配直接返回 405，`NoRoute` 里的预检分支执行不到，跨源 POST 当场失败。实测确认） |
+| OPTIONS 预检 | `corsMiddleware` 提到 `engine.Use`，在路由分派前应答 | 我（gin 开启 405 后，`OPTIONS /api/bf/subscriptions` 会精确命中已注册路径、被判方法不匹配直接返回 405，`NoRoute` 里的预检分支执行不到，跨源 POST 当场失败。实测确认） |
 
 ## 4. 方案对比
 
@@ -108,7 +108,6 @@ Unfurl 的前端通过 `http://127.0.0.1:12138` 调本机服务，不走 Wails b
 | `adblock_bad_url` | 400 | url 为空或不满足 http/https |
 | `adblock_invalid_playlist` | 422 | 上游内容不是可解析的 m3u8 |
 | `adblock_unsupported` | 422 | 直播流、分离音轨等无法改写的形式 |
-| `adblock_player_unavailable` | 501 | 当前平台没有 IINA 或未安装 |
 | `adblock_upstream_error` | 502 | 上游非 2xx、超时、重定向超限 |
 | `subscription_bad_url` | 400 | 订阅链接不是 http(s) |
 | `subscription_duplicate` | 409 | 同一详情页已订阅 |
@@ -134,7 +133,7 @@ body 的 Content-Type 不是 `application/json` 的端点属于例外，目前�
 
 `api/router.go` 当前只注册了 `gin.Recovery()`。要补三处，协议才不会在路由层漏。
 
-**预检必须先于方法分派。** gin 开了 `HandleMethodNotAllowed` 之后，`OPTIONS /api/bf/adblock/open` 会精确匹配到已注册的路径、发现方法不匹配，直接进入 `NoMethod` 返回 405，`NoRoute` 里的预检分支根本执行不到。浏览器拿到 405 的预检，`openInIINA` 这个跨源 POST + `application/json` 的请求当场失败。所以把 `corsMiddleware` 提到 `engine.Use`：
+**预检必须先于方法分派。** gin 开了 `HandleMethodNotAllowed` 之后，`OPTIONS /api/bf/subscriptions` 会精确匹配到已注册的路径、发现方法不匹配，直接进入 `NoMethod` 返回 405，`NoRoute` 里的预检分支根本执行不到。浏览器拿到 405 的预检，订阅创建这个跨源 POST + `application/json` 的请求当场失败。所以把 `corsMiddleware` 提到 `engine.Use`：
 
 - `engine.Use(gin.Recovery(), corsMiddleware())`，删掉 `/api` 组上的 `api.Use(corsMiddleware())`。
 - `isAPIPreflight` 和 `NoRoute` 里的预检分支一起删掉，全局中间件已经覆盖。
@@ -177,7 +176,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T>
 
 超时用 `AbortController` + `setTimeout`，不用 `AbortSignal.timeout`：少依赖一个 WebView 版本特性，行为也好写测试。
 
-`frontend/src/tools/bf-adblock/api.ts` 只保留业务类型和两个函数（`analyse`、`openInIINA`），从 `@/lib/http` 引 `request`。函数签名不变。`bf-adblock.tsx` 的 catch 只清理页面状态，不再弹 toast。
+`frontend/src/tools/bf-adblock/api.ts` 只保留业务类型和 `analyse`，从 `@/lib/http` 引 `request`。播放走 Wails binding，不再走 HTTP。`bf-adblock.tsx` 的 catch 只清理页面状态，不再弹 toast。
 
 ### 5.7 文件与改动点
 
@@ -189,11 +188,11 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T>
 - `api/cors.go`：删掉 `isAPIPreflight`。
 - `api/static.go`：`NoRoute` 里加 API 前缀的 JSON 404 分支，删掉预检分支。
 - `api/protocol_test.go`（新）：护栏测试。
-  - 一张显式的端点登记表，每项 `{method, path, probe, want}`。`want` 是 `json` 或 `raw`；`probe` 是能构造出成功请求的函数（query 或 body）。目前三条：`GET /api/bf/adblock/analyze`（json，假源站 url）、`GET /api/bf/adblock/playlist`（raw，同 url）、`POST /api/bf/adblock/open`（json，合法 body）。
+  - 一张显式的端点登记表，每项 `{method, path, probe, want}`。`want` 是 `json` 或 `raw`；`probe` 是能构造出成功请求的函数（query 或 body）。以 `apiEndpoints` 为准，当前包括 adblock 的 analyze/playlist 和 subscriptions 的列表、创建、删除、刷新、保存、下载。
   - 表必须与 `engine.Routes()` 的 `/api/**` 路由一一对应：路由多一条没登记的、或登记表里有一条路由已经不存在的，都让测试失败。这是"新端点必须想清楚属于哪类"的强制点。
   - 每条路由用 `probe` 发成功请求：`want=json` 断言 2xx + `application/json` + 能解析；`want=raw` 断言 2xx + 登记的 Content-Type。
   - 每条路由再发一个不带参数的请求，断言非 2xx 时 Content-Type 含 `application/json`、body 能解成 `errorResponse`、code 非空。例外端点也要过这条：playlist 缺 `url` 时是 400 JSON。
-  - `/api/does-not-exist` → 404 JSON；`POST /api/bf/adblock/analyze` → 405 JSON；`OPTIONS /api/bf/adblock/open` → 204 且带 `Access-Control-Allow-Origin`。
+  - `/api/does-not-exist` → 404 JSON；`POST /api/bf/adblock/analyze` → 405 JSON；`OPTIONS /api/bf/subscriptions` → 204 且带 `Access-Control-Allow-Origin`。
   - 每个 code 常量至少被一条用例覆盖，防止映射表里出现没人产生的 code。
 
 前端：
@@ -209,7 +208,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T>
 - CORS 头范围：仅 `/api` → 所有响应。预检提到 `engine.Use` 的副作用。
 - `analyse` 请求超过 35 秒：无限等 → 抛 `timeout`。
 - 错误 code 文本：`bad_url` → `adblock_bad_url` 等。现有测试都用 `strings.Contains` 断言子串，`adblock_bad_url` 仍包含 `bad_url`，不会挂；新写的断言要写全。
-- `POST /api/bf/adblock/open` 的 body 校验：现在"JSON 解析失败"和"url 为空"都返回 `bad_url`，按 5.3 的表拆成 `bad_request` 和 `adblock_bad_url`。
+- 订阅创建的 body 校验：JSON 解析失败返回 `bad_request`，url 为空返回 `subscription_bad_url`。
 
 ## 6. 测试与验证
 

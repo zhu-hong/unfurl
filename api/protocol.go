@@ -11,21 +11,20 @@ import (
 // Error codes. The value is a stable contract with the frontend: it may be
 // added to, never renamed. The message is for humans and may change freely.
 const (
-	CodeNotFound                 = "not_found"
-	CodeMethodNotAllowed         = "method_not_allowed"
-	CodeBadRequest               = "bad_request"
-	CodeAdBlockBadURL            = "adblock_bad_url"
-	CodeAdBlockInvalidPlaylist   = "adblock_invalid_playlist"
-	CodeAdBlockUnsupported       = "adblock_unsupported"
-	CodeAdBlockPlayerUnavailable = "adblock_player_unavailable"
-	CodeAdBlockUpstreamError     = "adblock_upstream_error"
-	CodeSubscriptionBadURL       = "subscription_bad_url"
-	CodeSubscriptionDuplicate    = "subscription_duplicate"
-	CodeSubscriptionNotFound     = "subscription_not_found"
-	CodeSubscriptionUpstream     = "subscription_upstream_error"
-	CodeSubscriptionInvalidPage  = "subscription_invalid_page"
-	CodeSubscriptionSaveFailed   = "subscription_save_failed"
-	CodeInternal                 = "internal_error"
+	CodeNotFound                = "not_found"
+	CodeMethodNotAllowed        = "method_not_allowed"
+	CodeBadRequest              = "bad_request"
+	CodeAdBlockBadURL           = "adblock_bad_url"
+	CodeAdBlockInvalidPlaylist  = "adblock_invalid_playlist"
+	CodeAdBlockUnsupported      = "adblock_unsupported"
+	CodeAdBlockUpstreamError    = "adblock_upstream_error"
+	CodeSubscriptionBadURL      = "subscription_bad_url"
+	CodeSubscriptionDuplicate   = "subscription_duplicate"
+	CodeSubscriptionNotFound    = "subscription_not_found"
+	CodeSubscriptionUpstream    = "subscription_upstream_error"
+	CodeSubscriptionInvalidPage = "subscription_invalid_page"
+	CodeSubscriptionSaveFailed  = "subscription_save_failed"
+	CodeInternal                = "internal_error"
 )
 
 type errorBody struct {

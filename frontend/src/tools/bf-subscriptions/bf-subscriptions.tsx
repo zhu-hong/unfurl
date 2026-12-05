@@ -23,7 +23,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/toast'
-import { openInIINA } from '@/lib/player'
+import { canUseIINA, openInIINA } from '@/lib/player'
 import {
 	addSubscription,
 	deleteSubscription,
@@ -33,9 +33,6 @@ import {
 	type Subscription,
 	saveSubscription,
 } from './api'
-
-const isMac =
-	typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac')
 
 const relativeTime = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' })
 
@@ -169,7 +166,7 @@ function SubscriptionRow({
 						>
 							{copied ? <Check /> : <Copy />}
 						</ActionButton>
-						{isMac ? (
+						{canUseIINA() ? (
 							<ActionButton label="播放" disabled={busy} onClick={onPlay}>
 								{playing ? <Loader2 className="animate-spin" /> : <Play />}
 							</ActionButton>
@@ -346,6 +343,7 @@ export function BfSubscriptions() {
 			await openInIINA(playlistUrl(sub.id, true))
 		} catch (cause) {
 			console.error('打开 IINA 失败', cause)
+			toast.add({ type: 'error', title: '打开 IINA 失败' })
 		} finally {
 			setPlayingId(null)
 		}

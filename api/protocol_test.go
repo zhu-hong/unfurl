@@ -12,7 +12,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"local/unfurl/internal/usecase/adblock"
 	"local/unfurl/internal/usecase/subscription"
 )
 
@@ -46,36 +45,6 @@ func TestPlaylistMissingURLErrorCode(t *testing.T) {
 	engine := newTestEngine(newPlaylistServer("", http.StatusOK), &stubLauncher{})
 	rec := httptest.NewRecorder()
 	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/bf/adblock/playlist", nil))
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
-	}
-	if got := decodeError(t, rec).Code; got != CodeAdBlockBadURL {
-		t.Fatalf("code = %q, want %q", got, CodeAdBlockBadURL)
-	}
-}
-
-func TestOpenRejectsNonJSONBody(t *testing.T) {
-	engine := newTestEngine(newPlaylistServer("", http.StatusOK), &stubLauncher{})
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/bf/adblock/open", strings.NewReader("not json"))
-	req.Header.Set("Content-Type", "application/json")
-	engine.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
-	}
-	if got := decodeError(t, rec).Code; got != CodeBadRequest {
-		t.Fatalf("code = %q, want %q", got, CodeBadRequest)
-	}
-}
-
-func TestOpenRejectsEmptyURL(t *testing.T) {
-	engine := newTestEngine(newPlaylistServer("", http.StatusOK), &stubLauncher{})
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/bf/adblock/open", strings.NewReader(`{}`))
-	req.Header.Set("Content-Type", "application/json")
-	engine.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
@@ -127,12 +96,6 @@ var apiEndpoints = []apiProbe{
 		path:        func(u string) string { return "/api/bf/adblock/playlist?url=" + url.QueryEscape(u+"/index.m3u8") },
 		want:        "raw",
 		contentType: "application/vnd.apple.mpegurl",
-	},
-	{
-		method: http.MethodPost,
-		path:   func(string) string { return "/api/bf/adblock/open" },
-		body:   func(u string) string { return `{"url":"` + u + `/index.m3u8"}` },
-		want:   "empty",
 	},
 	{
 		method:      http.MethodGet,
@@ -319,7 +282,6 @@ var protocolCodes = []string{
 	CodeAdBlockBadURL,
 	CodeAdBlockInvalidPlaylist,
 	CodeAdBlockUnsupported,
-	CodeAdBlockPlayerUnavailable,
 	CodeAdBlockUpstreamError,
 	CodeSubscriptionBadURL,
 	CodeSubscriptionDuplicate,
@@ -344,7 +306,6 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 	notFoundEngine := newTestEngine(notFound, &stubLauncher{})
 	htmlEngine := newTestEngine(html, &stubLauncher{})
 	liveEngine := newTestEngine(live, &stubLauncher{})
-	unavailableEngine := newTestEngine(ok, &stubLauncher{err: adblock.ErrPlayerUnavailable})
 	subscriptionUpstreamEngine := newSubscriptionEngine(subscription.New(
 		&fakePageSource{err: errors.New("boom")},
 		newMemoryStore(),
@@ -368,7 +329,6 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 		return httptest.NewRequest(http.MethodGet,
 			"/api/bf/adblock/analyze?url="+url.QueryEscape(source+"/index.m3u8"), nil)
 	}
-	openBody := `{"url":"` + ok.URL + `/index.m3u8"}`
 
 	triggers := []struct {
 		code   string
@@ -377,12 +337,11 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 	}{
 		{CodeNotFound, okEngine, httptest.NewRequest(http.MethodGet, "/api/does-not-exist", nil)},
 		{CodeMethodNotAllowed, okEngine, httptest.NewRequest(http.MethodPost, "/api/bf/adblock/analyze", nil)},
-		{CodeBadRequest, okEngine, httptest.NewRequest(http.MethodPost, "/api/bf/adblock/open", strings.NewReader("nope"))},
+		{CodeBadRequest, okEngine, httptest.NewRequest(http.MethodPost, "/api/bf/subscriptions", strings.NewReader("nope"))},
 		{CodeAdBlockBadURL, okEngine, httptest.NewRequest(http.MethodGet, "/api/bf/adblock/analyze", nil)},
 		{CodeAdBlockInvalidPlaylist, htmlEngine, analyze(html.URL)},
 		{CodeAdBlockUnsupported, liveEngine, analyze(live.URL)},
 		{CodeAdBlockUpstreamError, notFoundEngine, analyze(notFound.URL)},
-		{CodeAdBlockPlayerUnavailable, unavailableEngine, httptest.NewRequest(http.MethodPost, "/api/bf/adblock/open", strings.NewReader(openBody))},
 		{CodeSubscriptionBadURL, okEngine, httptest.NewRequest(http.MethodPost, "/api/bf/subscriptions", strings.NewReader(`{"url":"ftp://x"}`))},
 		{CodeSubscriptionDuplicate, okEngine, httptest.NewRequest(http.MethodPost, "/api/bf/subscriptions", strings.NewReader(`{"url":"https://example.com/detail"}`))},
 		{CodeSubscriptionNotFound, okEngine, httptest.NewRequest(http.MethodDelete, "/api/bf/subscriptions/missing", nil)},

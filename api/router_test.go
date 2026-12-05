@@ -124,7 +124,7 @@ func TestRouterMethodNotAllowedReturnsJSON405(t *testing.T) {
 // turns them into 405 and the cross-origin JSON POST never leaves the browser.
 func TestRouterOptionsPreflightIs204(t *testing.T) {
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodOptions, "/api/bf/adblock/open", nil)
+	req := httptest.NewRequest(http.MethodOptions, "/api/bf/subscriptions", nil)
 	req.Header.Set("Origin", "wails://wails")
 	req.Header.Set("Access-Control-Request-Method", http.MethodPost)
 
