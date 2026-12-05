@@ -1,24 +1,8 @@
-import { Monitor, Moon, Rows3, Rows4, Sun } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import {
-	Dialog,
-	DialogContent,
-	DialogHeader,
-	DialogTitle,
-} from '@/components/ui/dialog'
-import { APP_NAME, APP_VERSION } from '@/config/app'
-import { usePreferences } from '@/providers/preferences-provider'
-
-const themeOptions = [
-	{ value: 'light', label: '浅色', icon: Sun },
-	{ value: 'dark', label: '深色', icon: Moon },
-	{ value: 'system', label: '跟随系统', icon: Monitor },
-] as const
-
-const densityOptions = [
-	{ value: 'compact', label: '紧凑', icon: Rows3 },
-	{ value: 'comfortable', label: '宽松', icon: Rows4 },
-] as const
+import { useEffect, useState } from 'react'
+import { AboutPopover } from '@/components/settings/about-popover'
+import { settingsSections } from '@/components/settings/registry'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 type SettingsDialogProps = {
 	open: boolean
@@ -26,56 +10,62 @@ type SettingsDialogProps = {
 }
 
 export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
-	const { theme, density, setTheme, setDensity } = usePreferences()
+	// 每次打开都回到第一个分类，避免上次停在边缘分区
+	const [activeId, setActiveId] = useState(settingsSections[0].id)
+	const activeSection =
+		settingsSections.find((section) => section.id === activeId) ??
+		settingsSections[0]
+	const ActiveSection = activeSection.component
+
+	useEffect(() => {
+		if (open) {
+			setActiveId(settingsSections[0].id)
+		}
+	}, [open])
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-md">
-				<DialogHeader>
-					<DialogTitle>外观</DialogTitle>
-				</DialogHeader>
+			<DialogContent className="flex h-[480px] max-h-[calc(100vh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[680px]">
+				<DialogTitle className="sr-only">设置</DialogTitle>
 
-				<div className="space-y-5">
-					<section className="space-y-2">
-						<h3 className="text-sm font-medium">主题</h3>
-						<div className="flex gap-1.5">
-							{themeOptions.map(({ value, label, icon: Icon }) => (
-								<Button
-									key={value}
-									variant={theme === value ? 'default' : 'outline'}
-									size="sm"
-									className="flex-1 gap-1.5"
-									onClick={() => setTheme(value)}
+				<Tabs
+					orientation="vertical"
+					value={activeId}
+					onValueChange={setActiveId}
+					className="min-h-0 flex-1 gap-0"
+				>
+					<aside className="flex w-[152px] shrink-0 flex-col border-r border-border p-2 pt-0">
+						<div className="flex h-11 shrink-0 items-center px-1 text-xs font-medium text-muted-foreground">
+							设置
+						</div>
+						<TabsList className="w-full flex-1 justify-start">
+							{settingsSections.map(({ id, label, icon: Icon }) => (
+								<TabsTrigger
+									key={id}
+									value={id}
+									className="h-auto flex-none justify-start"
 								>
 									<Icon />
 									{label}
-								</Button>
+								</TabsTrigger>
 							))}
-						</div>
-					</section>
+						</TabsList>
+					</aside>
 
-					<section className="space-y-2">
-						<h3 className="text-sm font-medium">密度</h3>
-						<div className="flex gap-1.5">
-							{densityOptions.map(({ value, label, icon: Icon }) => (
-								<Button
-									key={value}
-									variant={density === value ? 'default' : 'outline'}
-									size="sm"
-									className="flex-1 gap-1.5"
-									onClick={() => setDensity(value)}
-								>
-									<Icon />
-									{label}
-								</Button>
-							))}
+					<div className="flex min-w-0 flex-1 flex-col">
+						{/* 与左栏顶部对齐，关闭按钮浮在这一行 */}
+						<div className="h-11 shrink-0" />
+						<TabsContent
+							value={activeSection.id}
+							className="min-h-0 flex-1 overflow-y-auto px-5 pb-5"
+						>
+							<ActiveSection />
+						</TabsContent>
+						<div className="flex shrink-0 items-center justify-end px-5 pb-3">
+							<AboutPopover />
 						</div>
-					</section>
-				</div>
-
-				<p className="border-t border-border pt-3 text-xs text-muted-foreground">
-					{APP_NAME} v{APP_VERSION}
-				</p>
+					</div>
+				</Tabs>
 			</DialogContent>
 		</Dialog>
 	)
