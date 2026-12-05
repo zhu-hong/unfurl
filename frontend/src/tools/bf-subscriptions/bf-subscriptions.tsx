@@ -23,12 +23,6 @@ import {
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/toast'
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from '@/components/ui/tooltip'
 import { openInIINA } from '@/lib/player'
 import {
 	addSubscription,
@@ -103,22 +97,15 @@ function ActionButton({
 	...props
 }: ComponentProps<typeof Button> & { label: string }) {
 	return (
-		<Tooltip>
-			<TooltipTrigger
-				render={
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon-sm"
-						{...props}
-						aria-label={label}
-					>
-						{children}
-					</Button>
-				}
-			/>
-			<TooltipContent>{label}</TooltipContent>
-		</Tooltip>
+		<Button
+			type="button"
+			variant="ghost"
+			size="icon-sm"
+			{...props}
+			aria-label={label}
+		>
+			{children}
+		</Button>
 	)
 }
 
@@ -367,7 +354,7 @@ export function BfSubscriptions() {
 	const listError = error instanceof Error ? error.message : null
 
 	return (
-		<TooltipProvider>
+		<>
 			<div className="flex flex-col gap-4">
 				<form
 					className="flex gap-2"
@@ -486,6 +473,6 @@ export function BfSubscriptions() {
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
-		</TooltipProvider>
+		</>
 	)
 }

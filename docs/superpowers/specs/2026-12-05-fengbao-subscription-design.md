@@ -332,7 +332,7 @@ Wails 里下载会弹系统保存对话框；浏览器里直接打开下载链�
 - 加载：首次显示 2–3 行 Skeleton；空列表显示引导文案。
 - 不弹成功 toast。请求期间按钮禁用、转圈。
 - 时间显示 timeago（`刚刚` / `3 分钟前` / `昨天` / `上个月`），用 `Intl.RelativeTimeFormat('zh-CN', {numeric:'auto'})`；悬停 title 给 `YYYY-MM-DD HH:mm` 绝对时间；页面每 30 秒刷新一次相对时间。
-- 不新增 shadcn 组件；用已有的 Card/Button/Input/Dialog/Skeleton/Tooltip/Separator。缺了再按项目规则装。
+- 不新增 shadcn 组件；用已有的 Card/Button/Input/Dialog/Skeleton/Separator。缺了再按项目规则装。
 
 ### 5.8 组装
 
@@ -402,4 +402,4 @@ api：
 - Go 侧 HTML 遍历的具体函数拆分。
 - 页面解析失败时的具体文案。
 - 保存对话框默认目录（现在不设置，沿用系统上次位置）。
-- 前端行内操作按钮的图标和 tooltip 文案。
+- 前端行内操作按钮的图标；图标只保留 aria-label，不弹 tooltip。
