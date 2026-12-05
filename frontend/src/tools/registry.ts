@@ -1,4 +1,4 @@
-import { type LucideIcon, Scissors } from 'lucide-react'
+import { ListVideo, type LucideIcon, Scissors } from 'lucide-react'
 import { type ComponentType, lazy } from 'react'
 
 // One tool is one directory under src/tools/<id>: the page, its API client and
@@ -22,6 +22,14 @@ export const tools: Tool[] = [
 		group: 'IPTV',
 		icon: Scissors,
 		component: lazy(() => import('./fengbao')),
+	},
+	{
+		id: 'fengbao-subscriptions',
+		name: '暴风资源订阅',
+		description: '订阅暴风资源详情页，更新集数并下载去广告的 m3u',
+		group: 'IPTV',
+		icon: ListVideo,
+		component: lazy(() => import('./fengbao-subscriptions')),
 	},
 ]
 
