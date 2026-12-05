@@ -147,6 +147,6 @@ func abortWithSubscriptionError(c *gin.Context, err error) {
 	case errors.Is(err, subscription.ErrInvalidPage):
 		abortWithError(c, http.StatusUnprocessableEntity, CodeSubscriptionInvalidPage, "页面里没有找到暴风资源的播放列表")
 	default:
-		abortWithError(c, http.StatusInternalServerError, CodeInternal, "unexpected error")
+		abortWithError(c, http.StatusInternalServerError, CodeInternal, "订阅数据读写失败，请检查本机订阅文件后重启")
 	}
 }

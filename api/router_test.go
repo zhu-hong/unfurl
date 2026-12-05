@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -134,5 +135,28 @@ func TestRouterOptionsPreflightIs204(t *testing.T) {
 	}
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
 		t.Fatalf("allow-origin = %q, want *", got)
+	}
+}
+
+// 预检必须放行订阅用到的写方法，否则 Wails 窗口和 Vite 页面里的改名、删除
+// 会在浏览器层被拦下。
+func TestRouterOptionsPreflightAllowsWriteMethods(t *testing.T) {
+	for _, method := range []string{http.MethodPost, http.MethodPatch, http.MethodDelete} {
+		t.Run(method, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodOptions, "/api/fengbao/subscriptions/probe", nil)
+			req.Header.Set("Origin", "wails://wails")
+			req.Header.Set("Access-Control-Request-Method", method)
+
+			NewRouter(http.NotFoundHandler(), Deps{}).ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusNoContent {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusNoContent)
+			}
+			allowed := rec.Header().Get("Access-Control-Allow-Methods")
+			if !strings.Contains(allowed, method) {
+				t.Fatalf("allow-methods = %q, does not contain %s", allowed, method)
+			}
+		})
 	}
 }

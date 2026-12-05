@@ -15,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"local/unfurl/internal/domain/bfzy"
+	"local/unfurl/internal/repo/remotehttp"
 	"local/unfurl/internal/usecase/subscription"
 )
 
@@ -361,5 +362,47 @@ func TestPlaylistMissing(t *testing.T) {
 	}
 	if got := decodeError(t, rec).Code; got != CodeSubscriptionNotFound {
 		t.Fatalf("code = %q, want %q", got, CodeSubscriptionNotFound)
+	}
+}
+
+func TestListStorageError(t *testing.T) {
+	svc := subscription.New(
+		&fakePageSource{body: subscriptionPageHTML("某剧", "第1集$https://cdn.example.com/1.m3u8"), final: mustParseURL()},
+		&memoryStore{err: errors.New("boom")},
+		"http://127.0.0.1:12138",
+	)
+	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodGet, "/api/fengbao/subscriptions", "")
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	body := decodeError(t, rec)
+	if body.Code != CodeInternal {
+		t.Fatalf("code = %q, want %q", body.Code, CodeInternal)
+	}
+	if !strings.Contains(body.Message, "订阅") {
+		t.Fatalf("message = %q, want a subscription storage hint", body.Message)
+	}
+}
+
+// 真正的 HTTP 403 是上游抓取失败，按设计走 502；页面内容里的拦截页才是 422。
+func TestCreateUpstream403(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer upstream.Close()
+
+	svc := subscription.New(
+		remotehttp.New(upstream.Client()),
+		newMemoryStore(),
+		"http://127.0.0.1:12138",
+	)
+	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/fengbao/subscriptions", `{"url":"`+upstream.URL+`"}`)
+
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeError(t, rec).Code; got != CodeSubscriptionUpstream {
+		t.Fatalf("code = %q, want %q", got, CodeSubscriptionUpstream)
 	}
 }

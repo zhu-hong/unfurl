@@ -370,7 +370,7 @@ export function FengbaoSubscriptions() {
 							<SubscriptionRow
 								key={sub.id}
 								sub={sub}
-								busy={refreshingId === sub.id}
+								busy={refreshingId !== null}
 								onRefresh={() => void refresh(sub)}
 								onDownload={() => openDownload(sub)}
 								onEdit={() => openEdit(sub)}
