@@ -36,6 +36,7 @@ wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CG
 - 前端代码改完必须跑 `cd frontend && pnpm format`，提交前再确认一次（Biome，配置在 `frontend/biome.json`；linter 关闭，只做格式化）。
 - 组件按功能分目录：`layout/`（外壳）、`command/`（命令面板）、`settings/`（设置）、`ui/`（shadcn 原语）；全局 provider 放 `src/providers`。
 - 工具代码放 `frontend/src/tools/<id>/`：页面、接口封装、子组件都收在该目录内，`index.ts` 默认导出页面组件。`src/tools/registry.ts` 只放元信息和 `lazy(() => import('./<id>'))`，新工具不改路由和侧边栏。
+- 捕获到的错误只有两条路：继续抛，或打印到控制台并带上原始错误对象。禁止空 `catch`；预期内的兜底打 `console.warn`，其余打 `console.error`。Go 里同理，不忽略 `err`。
 - 需求优先用成熟开源方案解决：现有依赖、shadcn、常用库能覆盖的，不自己写。要自研或换库时，先说明候选方案、取舍和代价，确认后再动手。
 - 界面组件优先用 shadcn 现成的，不要自己手写控件：缺什么就 `pnpm dlx shadcn@latest add <component>` 装进来，不要用 div 拼一个近似的东西。
 - 项目用的是 shadcn 的 Base UI 版本（`components.json` 里 style 为 `base-nova`，`base` 为 `base`），不是 Radix：组合用 `render` 不用 `asChild`，toast 用 `toast.add()`，写法照已装组件和 Base UI 文档来。新组件保持和现有组件同一套颜色、圆角、间距、尺寸，不另造风格。
@@ -60,6 +61,16 @@ wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CG
 - 缺样式值先找已有 token；确实要新值就加变量：颜色加在 `:root` 和 `.dark`，再在 `@theme inline` 注册成 Tailwind 类；阴影加在 `@theme` 的 `--shadow-*`，共用 `--shadow-color`。别在业务组件里写任意颜色值，布局尺寸除外。
 - 扩展主题只在 `html[data-accent="…"]` 里覆盖主色相关变量（`--primary`、`--primary-foreground`、`--ring`、`--sidebar-primary`、`--chart-1`），背景、卡面、边框继续共用；亮暗仍由 `.dark` 控制，不复制整套调色板，也不在业务组件里加 `dark:` 颜色覆盖。
 - 尺寸和间距用 spacing 类，跟随 `html[data-density]`，别写死 px（见「约束」里的密度说明）。
+
+## 平台
+
+同时要跑在三种环境：Windows 的 Wails 窗口（WebView2）、macOS 的 Wails 窗口（WKWebView）、普通浏览器打开的页面。
+
+- 判断环境用 `index.html` 注入的 `hasWails`，不要靠 `window.runtime` 猜；平台专属逻辑用 `isMac` 这类判断兜住。
+- Wails 运行时 API（Clipboard、原生保存等）必须在 `hasWails` 里动态 import，并给浏览器兜底路径；浏览器里没有桥接，不能抛错或静默失败。
+- 平台独有能力（IINA、流量灯位置、原生保存）只在对应平台出现，其他平台给可用的替代（复制地址、直连下载、常规布局）。
+- 后端平台差异用 build tag 或 `runtime.GOOS`，不把 macOS/Windows 专属调用放进共用文件。
+- 改完按三端各过一遍交互和降级，不能只在当前系统验证。
 
 ## 本机 HTTP 响应协议
 
