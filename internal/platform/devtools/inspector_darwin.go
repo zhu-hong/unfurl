@@ -12,7 +12,7 @@ package devtools
 //
 //  1. inspectable = YES                        (public, macOS 13.3+)
 //  2. preferences.developerExtrasEnabled = YES (private KVC, guarded)
-//  3. [_inspector show], wait for the frontend, then [_inspector detach]
+//  3. [_inspector show] / [_inspector hide]
 //
 // Setup is split in two:
 //  - Enable()           — sets 1+2 as early as possible (WebKit prefers these
@@ -20,10 +20,8 @@ package devtools
 //    reach an already-loaded page).
 //  - Toggle()           — the ⌥⌘I toggle: show or hide.
 //
-// Detach policy: the inspector is detached exactly ONCE (on its first open)
-// so the first appearance is guaranteed to be visible as a window. After
-// that, WebKit restores whatever position the user chose in the inspector UI,
-// so closing and reopening no longer forces it out of a dock.
+// The inspector keeps WebKit's default docked presentation; this file only
+// opens and closes it.
 //
 // The file is excluded from production builds unless the `devtools` build tag
 // is present, so private selectors never ship in a plain production binary.
@@ -36,9 +34,6 @@ package devtools
 
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
-
-// Whether the inspector has been detached at least once in this process.
-static BOOL inspectorDetachedOnce = NO;
 
 // The app's own WKWebView, pinned once found so we never target the Web
 // Inspector's internal webview. Re-found if its window is gone (e.g. the
@@ -95,116 +90,6 @@ static BOOL isInspectorWindow(NSWindow *window) {
 	return inspectorClass != Nil && [window isKindOfClass:inspectorClass];
 }
 
-// 独立（detached）inspector 的窗口；docked 模式下没有这个窗口。
-// 只认已上屏的窗口，避免把 docked 状态下残留的隐藏窗口重新显示出来。
-static NSWindow *findInspectorWindow(void) {
-	for (NSWindow *window in [NSApp windows]) {
-		if (isInspectorWindow(window) && window.isVisible) {
-			return window;
-		}
-	}
-	return nil;
-}
-
-// 把独立 inspector 窗口提到最前。只 orderFront，不改 level；主窗口的前台化
-// 交给 Wails 的 Focus，这里不碰应用窗口。
-static void raiseInspectorWindow(void) {
-	NSWindow *inspectorWindow = findInspectorWindow();
-	if (inspectorWindow == nil) {
-		return;
-	}
-	[inspectorWindow orderFrontRegardless];
-	[inspectorWindow makeKeyWindow];
-}
-
-// 菜单项是否是 WebKit 的 Inspect Element。
-static BOOL menuItemIsInspect(NSMenuItem *item) {
-	if (item == nil) {
-		return NO;
-	}
-	NSString *title = item.title;
-	if ([title localizedCaseInsensitiveContainsString:@"inspect"]) {
-		return YES;
-	}
-	return [title containsString:@"检查"] || [title containsString:@"檢查"];
-}
-
-// 右键菜单的 Inspect Element 由 WebKit 直接打开 inspector，绕过了 Toggle。
-// 菜单结束后短暂检查 inspector 窗口，窗口一出现就提到最前；2 秒内没出现
-// （docked 模式）就停止。
-static void raiseInspectorAfterContextMenu(int attempts) {
-	if (attempts >= 20) {
-		return;
-	}
-	if (findInspectorWindow() != nil) {
-		raiseInspectorWindow();
-		return;
-	}
-	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(100 * NSEC_PER_MSEC)),
-		dispatch_get_main_queue(), ^{
-			raiseInspectorAfterContextMenu(attempts + 1);
-		});
-}
-
-static BOOL contextMenuObserverInstalled = NO;
-
-static void installContextMenuObserver(void) {
-	if (contextMenuObserverInstalled) {
-		return;
-	}
-	contextMenuObserverInstalled = YES;
-	[[NSNotificationCenter defaultCenter]
-		addObserverForName:NSMenuDidSendActionNotification
-		            object:nil
-		             queue:[NSOperationQueue mainQueue]
-		        usingBlock:^(NSNotification *note) {
-		NSMenu *menu = note.object;
-		if (menu == nil) {
-			return;
-		}
-		NSMenuItem *item = nil;
-		NSNumber *index = note.userInfo[@"NSMenuItemIndex"];
-		if (index != nil) {
-			NSInteger i = index.integerValue;
-			if (i >= 0 && i < (NSInteger)menu.numberOfItems) {
-				item = [menu itemAtIndex:i];
-			}
-		} else {
-			item = menu.highlightedItem;
-		}
-		if (menuItemIsInspect(item)) {
-			raiseInspectorAfterContextMenu(0);
-		}
-	}];
-}
-
-// inspector 是否 docked 在应用窗口里。读私有的 isAttached；不可用时按
-// 未附加处理，让窗口扫描决定。
-static BOOL inspectorIsAttached(id inspector) {
-	SEL sel = NSSelectorFromString(@"isAttached");
-	if (![inspector respondsToSelector:sel]) {
-		return NO;
-	}
-	@try {
-		return [[inspector valueForKey:@"isAttached"] boolValue];
-	} @catch (NSException *e) {
-		return NO;
-	}
-}
-
-// show 之后提升 inspector。独立窗口可能晚一个 runloop 才就绪，先提一次再
-// 补一次；docked 模式没有独立窗口，什么都不做。
-static void raiseInspectorAfterShow(id inspector) {
-	if (inspectorIsAttached(inspector)) {
-		return;
-	}
-	raiseInspectorWindow();
-	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(100 * NSEC_PER_MSEC)),
-		dispatch_get_main_queue(), ^{
-			raiseInspectorWindow();
-		});
-}
-
 // Prefer the key window's webview so multi-window apps inspect the focused
 // window; fall back to the first webview found in any window.
 static WKWebView *findAppWebView(void) {
@@ -255,8 +140,7 @@ static BOOL inspectorIsVisible(id inspector) {
 	}
 }
 
-// 隐藏已经打开的 inspector。应用窗口关闭时调用，避免 inspector 窗口
-// 留在一个已经隐藏的 webview 上。
+// 隐藏已经打开的 inspector。Toggle 用它收起 inspector。
 static void hideInspectorIfVisible(id inspector) {
 	if (inspector == nil || !inspectorIsVisible(inspector)) {
 		return;
@@ -267,43 +151,8 @@ static void hideInspectorIfVisible(id inspector) {
 	}
 }
 
-void wailsAppHideInspectorWindow(void) {
-	dispatch_async(dispatch_get_main_queue(), ^{
-		hideInspectorIfVisible(cachedInspector);
-	});
-}
-
-// Poll isVisible (100ms interval, 5s cap) and detach once the inspector
-// frontend is up. Implemented as a static recursive function so every
-// dispatch_after receives a freshly-created block literal (copied to the
-// heap by ARC); a self-referencing __block variable would keep a stale
-// stack pointer after the original frame returns.
-static void detachInspectorWhenReady(id inspector, int attempts) {
-	if (attempts >= 50) {
-		return;
-	}
-	if (inspectorIsVisible(inspector)) {
-		SEL detachSel = NSSelectorFromString(@"detach");
-		if ([inspector respondsToSelector:detachSel]) {
-			[inspector performSelector:detachSel];
-			inspectorDetachedOnce = YES;
-			// detach 之后 inspector 才变成独立窗口，稍后再提一次。
-			dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(100 * NSEC_PER_MSEC)),
-				dispatch_get_main_queue(), ^{
-					raiseInspectorWindow();
-				});
-		}
-		return;
-	}
-	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(100 * NSEC_PER_MSEC)),
-		dispatch_get_main_queue(), ^{
-			detachInspectorWhenReady(inspector, attempts + 1);
-		});
-}
-
 void wailsAppEnableDevTools(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{
-		installContextMenuObserver();
 		WKWebView *webView = resolveAppWebView();
 		if (webView == NULL) {
 			return;
@@ -344,16 +193,6 @@ void wailsAppToggleWebInspector(void) {
 		if ([inspector respondsToSelector:showSel]) {
 			[inspector performSelector:showSel];
 		}
-
-		// 独立窗口把它提到最前；docked 模式没有独立窗口。
-		raiseInspectorAfterShow(inspector);
-
-		// Detach exactly once so the first open is guaranteed visible as a
-		// window. Subsequent opens let WebKit restore the user's chosen
-		// position (docked or detached) instead of forcing a floating window.
-		if (!inspectorDetachedOnce) {
-			detachInspectorWhenReady(inspector, 0);
-		}
 	});
 }
 */
@@ -369,9 +208,4 @@ func Enable() {
 // builds.
 func Toggle() {
 	C.wailsAppToggleWebInspector()
-}
-
-// HideInspectorWindow 关闭应用窗口时一并隐藏已打开的 inspector。
-func HideInspectorWindow() {
-	C.wailsAppHideInspectorWindow()
 }

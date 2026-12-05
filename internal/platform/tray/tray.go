@@ -9,8 +9,6 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-
-	"local/unfurl/internal/platform/devtools"
 )
 
 // Setup registers the tray icon and menu, and turns the window close button
@@ -50,9 +48,8 @@ func Setup(app *application.App, window *application.WebviewWindow, icon, templa
 	})
 }
 
-// hideWindow 隐藏应用窗口，并关闭可能开着的独立 inspector 窗口。
+// hideWindow 隐藏应用窗口。
 func hideWindow(window *application.WebviewWindow) {
-	devtools.HideInspectorWindow()
 	window.Hide()
 }
 
