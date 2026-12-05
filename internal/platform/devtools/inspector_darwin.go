@@ -95,6 +95,57 @@ static BOOL isInspectorWindow(NSWindow *window) {
 	return inspectorClass != Nil && [window isKindOfClass:inspectorClass];
 }
 
+// 独立（detached）inspector 的窗口；docked 模式下没有这个窗口。
+// 只认已上屏的窗口，避免把 docked 状态下残留的隐藏窗口重新显示出来。
+static NSWindow *findInspectorWindow(void) {
+	for (NSWindow *window in [NSApp windows]) {
+		if (isInspectorWindow(window) && window.isVisible) {
+			return window;
+		}
+	}
+	return nil;
+}
+
+// 把应用窗口和独立 inspector 窗口提到最前。只 orderFront，不改 level。
+static void raiseAppAndInspectorWindow(void) {
+	if (appWebView != nil && appWebView.window != nil) {
+		[appWebView.window orderFrontRegardless];
+	}
+	NSWindow *inspectorWindow = findInspectorWindow();
+	if (inspectorWindow == nil) {
+		return;
+	}
+	[inspectorWindow orderFrontRegardless];
+	[inspectorWindow makeKeyWindow];
+}
+
+// inspector 是否 docked 在应用窗口里。读私有的 isAttached；不可用时按
+// 未附加处理，让窗口扫描决定。
+static BOOL inspectorIsAttached(id inspector) {
+	SEL sel = NSSelectorFromString(@"isAttached");
+	if (![inspector respondsToSelector:sel]) {
+		return NO;
+	}
+	@try {
+		return [[inspector valueForKey:@"isAttached"] boolValue];
+	} @catch (NSException *e) {
+		return NO;
+	}
+}
+
+// show 之后提升窗口。独立窗口可能晚一个 runloop 才就绪，先提一次再补一次；
+// docked 模式没有独立窗口，只保留应用窗口在最前。
+static void raiseInspectorAfterShow(id inspector) {
+	if (inspectorIsAttached(inspector)) {
+		return;
+	}
+	raiseAppAndInspectorWindow();
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(100 * NSEC_PER_MSEC)),
+		dispatch_get_main_queue(), ^{
+			raiseAppAndInspectorWindow();
+		});
+}
+
 // Prefer the key window's webview so multi-window apps inspect the focused
 // window; fall back to the first webview found in any window.
 static WKWebView *findAppWebView(void) {
@@ -159,6 +210,11 @@ static void detachInspectorWhenReady(id inspector, int attempts) {
 		if ([inspector respondsToSelector:detachSel]) {
 			[inspector performSelector:detachSel];
 			inspectorDetachedOnce = YES;
+			// detach 之后 inspector 才变成独立窗口，稍后再提一次。
+			dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(100 * NSEC_PER_MSEC)),
+				dispatch_get_main_queue(), ^{
+					raiseAppAndInspectorWindow();
+				});
 		}
 		return;
 	}
@@ -209,10 +265,18 @@ void wailsAppToggleWebInspector(void) {
 			return;
 		}
 
+		// 应用窗口先到最前。
+		if (appWebView != nil && appWebView.window != nil) {
+			[appWebView.window orderFrontRegardless];
+		}
+
 		SEL showSel = NSSelectorFromString(@"show");
 		if ([inspector respondsToSelector:showSel]) {
 			[inspector performSelector:showSel];
 		}
+
+		// 独立窗口把它也提到最前；docked 模式只保留应用窗口。
+		raiseInspectorAfterShow(inspector);
 
 		// Detach exactly once so the first open is guaranteed visible as a
 		// window. Subsequent opens let WebKit restore the user's chosen
