@@ -15,7 +15,6 @@ import { Card, CardContent } from '@/components/ui/card'
 import {
 	Dialog,
 	DialogContent,
-	DialogDescription,
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
@@ -447,10 +446,6 @@ export function BfSubscriptions() {
 				<DialogContent>
 					<DialogHeader>
 						<DialogTitle>删除订阅？</DialogTitle>
-						<DialogDescription>
-							只删除本机记录，不影响暴风资源页面。已下载的 m3u 仍然可用，但不会
-							再更新。
-						</DialogDescription>
 					</DialogHeader>
 					<DialogFooter>
 						<Button
