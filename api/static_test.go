@@ -13,7 +13,7 @@ func TestRouterFavicon(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/favicon.ico", nil)
 
-	NewRouter().ServeHTTP(rec, req)
+	NewRouter(http.NotFoundHandler()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)

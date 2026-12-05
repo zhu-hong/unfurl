@@ -1,13 +1,19 @@
 package api
 
 import (
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 )
 
 // NewRouter builds the HTTP handler and mounts every route category. It does
 // no protocol work itself: each category registers its routes in its own file
 // next to this one, so the router stays a table of contents as routes grow.
-func NewRouter() *gin.Engine {
+//
+// web serves everything the API routes do not claim. The application passes
+// the same asset handler it gives Wails, so the browser and the native window
+// read one copy of the frontend.
+func NewRouter(web http.Handler) *gin.Engine {
 	// Packaged builds run in release mode, wails3 dev keeps debug mode.
 	gin.SetMode(ginMode)
 
@@ -17,6 +23,7 @@ func NewRouter() *gin.Engine {
 
 	registerHealthRoutes(engine)
 	registerStaticRoutes(engine)
+	registerWebRoutes(engine, web)
 
 	return engine
 }

@@ -48,11 +48,17 @@ func main() {
 	// 'Name' and 'Description' are application metadata.
 	// 'Assets' configures the asset server with the 'FS' variable pointing to the frontend files.
 	// 'Mac' options tailor the application when running on macOS.
+	// One asset handler serves both the Wails window and the HTTP service. It
+	// already knows how to find the frontend directory inside the embed and how
+	// to reach the Vite dev server during wails3 dev, so sharing it keeps the
+	// browser and the window on the same files.
+	assetHandler := application.AssetFileServerFS(assets)
+
 	app := application.New(application.Options{
 		Name:        "Unfurl",
 		Description: "桌面小工具集",
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
+			Handler: assetHandler,
 		},
 		Mac: application.MacOptions{
 			// Accessory keeps the app out of the Dock and the app switcher;
@@ -94,7 +100,7 @@ func main() {
 
 	// Start the HTTP service before the UI runs. Binding happens here rather
 	// than in a goroutine so a port conflict fails fast.
-	httpServer := server.New(httpAddr, api.NewRouter())
+	httpServer := server.New(httpAddr, api.NewRouter(assetHandler))
 	if err := httpServer.Start(); err != nil {
 		log.Fatalf("failed to start http server: %v", err)
 	}
