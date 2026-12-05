@@ -1,14 +1,18 @@
 package main
 
 import (
+	"context"
 	"embed"
 
 	"log"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"local/unfurl/api"
 	"local/unfurl/internal/platform/devtools"
 	"local/unfurl/internal/platform/tray"
+	"local/unfurl/internal/server"
 )
 
 // Wails uses Go's `embed` package to embed the frontend files into the binary.
@@ -31,6 +35,10 @@ var trayIcon []byte
 //
 //go:embed build/trayicon-template.png
 var trayTemplateIcon []byte
+
+// httpAddr is the fixed address of the HTTP service. It listens for as long as
+// the app runs and is released on quit.
+const httpAddr = ":12138"
 
 // main function serves as the application's entry point. It initializes the application,
 // creates the main window, and runs the application until it exits.
@@ -83,6 +91,27 @@ func main() {
 
 	// Register the tray icon, its menu, and the hide-on-close hook.
 	tray.Setup(app, mainWindow, trayIcon, trayTemplateIcon)
+
+	// Start the HTTP service before the UI runs. Binding happens here rather
+	// than in a goroutine so a port conflict fails fast.
+	httpServer := server.New(httpAddr, api.NewRouter())
+	if err := httpServer.Start(); err != nil {
+		log.Fatalf("failed to start http server: %v", err)
+	}
+
+	// Stop the HTTP service when the app quits. Wails runs shutdown hooks
+	// synchronously on the main thread, so the port is free before the process
+	// exits.
+	shutdownHTTP := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := httpServer.Shutdown(ctx); err != nil {
+			log.Printf("failed to shut down http server: %v", err)
+		}
+	}
+	app.OnShutdown(shutdownHTTP)
+	// Also covers app.Run returning an error, where the hook may not fire.
+	defer shutdownHTTP()
 
 	// Run the application. This blocks until the application has been exited.
 	err := app.Run()
