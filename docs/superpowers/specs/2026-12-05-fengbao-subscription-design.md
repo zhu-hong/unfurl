@@ -328,7 +328,7 @@ Wails 里下载会弹系统保存对话框；浏览器里直接打开下载链�
 - 下载：Wails 里 POST save，按钮转圈等原生对话框；浏览器里直接 `window.open` 下载链接。成功不弹 toast，取消不提示。
 - 复制：复制 `playlistUrl(id)`；Wails 里动态 import Clipboard，浏览器用 `navigator.clipboard`；成功时图标变 Check 1.5 秒，失败只弹 error toast。
 - 标题是详情页链接：浏览器里 `<a target="_blank">` 开新标签页；Wails 里 `preventDefault` 后动态 import `Browser.OpenURL` 交给系统浏览器，失败弹 error toast。
-- 播放：仅 macOS 显示。POST `/api/bf/adblock/open`，把 `playlistUrl(id, true)`（不带 attachment）交给 IINA；按钮转圈，失败弹 error toast。Windows 和普通浏览器里不出现这个按钮。IINA 启动后 player 每秒看一次它的窗口，全部消失时把 Unfurl `Show()` + `Focus()` 回原来的层级；最多等 30 秒让 IINA 先出现窗口。
+- 播放：仅 macOS 显示。POST `/api/bf/adblock/open`，把 `playlistUrl(id, true)`（不带 attachment）交给 IINA；按钮转圈，失败弹 error toast。Windows 和普通浏览器里不出现这个按钮。
 - 删除：Dialog 确认，说明只删本机记录；成功后 `mutate()`。
 - 删除：Dialog 确认，说明只删本机记录；成功后 `mutate`。
 - 加载：首次显示 2–3 行 Skeleton；空列表显示引导文案。
@@ -382,7 +382,7 @@ api：
 前端：
 
 - `pnpm typecheck`、`pnpm format`、`pnpm build`。
-- 手工：添加 `https://bfzy5.tv/index.php/vod/detail/id/161114.html`，看到 27 个条目；下载，检查文件里没有 logo、每条指向 `127.0.0.1:12138`；用 IINA 打开其中一集，确认广告被去掉；点更新，集数/名称/时间一起变化；点播放，IINA 打开 m3u；关闭 IINA 后 Unfurl 回到原来的层级；删除后列表为空。
+- 手工：添加 `https://bfzy5.tv/index.php/vod/detail/id/161114.html`，看到 27 个条目；下载，检查文件里没有 logo、每条指向 `127.0.0.1:12138`；用 IINA 打开其中一集，确认广告被去掉；点更新，集数/名称/时间一起变化；点播放，IINA 打开 m3u；删除后列表为空。
 
 ## 7. 约束与已知风险
 

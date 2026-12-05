@@ -12,8 +12,8 @@ import (
 // Launcher is a placeholder on platforms without IINA.
 type Launcher struct{}
 
-// New builds the launcher. The callback is unused without IINA.
-func New(...func()) *Launcher {
+// New builds the launcher.
+func New() *Launcher {
 	return &Launcher{}
 }
 
