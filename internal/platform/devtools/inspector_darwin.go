@@ -122,6 +122,67 @@ static void raiseAppAndInspectorWindow(void) {
 	[inspectorWindow makeKeyWindow];
 }
 
+// 菜单项是否是 WebKit 的 Inspect Element。
+static BOOL menuItemIsInspect(NSMenuItem *item) {
+	if (item == nil) {
+		return NO;
+	}
+	NSString *title = item.title;
+	if ([title localizedCaseInsensitiveContainsString:@"inspect"]) {
+		return YES;
+	}
+	return [title containsString:@"检查"] || [title containsString:@"檢查"];
+}
+
+// 右键菜单的 Inspect Element 由 WebKit 直接打开 inspector，绕过了 Toggle。
+// 菜单结束后短暂检查 inspector 窗口，窗口一出现就提到最前；2 秒内没出现
+// （docked 模式）就停止。
+static void raiseInspectorAfterContextMenu(int attempts) {
+	if (attempts >= 20) {
+		return;
+	}
+	if (findInspectorWindow() != nil) {
+		raiseAppAndInspectorWindow();
+		return;
+	}
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(100 * NSEC_PER_MSEC)),
+		dispatch_get_main_queue(), ^{
+			raiseInspectorAfterContextMenu(attempts + 1);
+		});
+}
+
+static BOOL contextMenuObserverInstalled = NO;
+
+static void installContextMenuObserver(void) {
+	if (contextMenuObserverInstalled) {
+		return;
+	}
+	contextMenuObserverInstalled = YES;
+	[[NSNotificationCenter defaultCenter]
+		addObserverForName:NSMenuDidSendActionNotification
+		            object:nil
+		             queue:[NSOperationQueue mainQueue]
+		        usingBlock:^(NSNotification *note) {
+		NSMenu *menu = note.object;
+		if (menu == nil) {
+			return;
+		}
+		NSMenuItem *item = nil;
+		NSNumber *index = note.userInfo[@"NSMenuItemIndex"];
+		if (index != nil) {
+			NSInteger i = index.integerValue;
+			if (i >= 0 && i < (NSInteger)menu.numberOfItems) {
+				item = [menu itemAtIndex:i];
+			}
+		} else {
+			item = menu.highlightedItem;
+		}
+		if (menuItemIsInspect(item)) {
+			raiseInspectorAfterContextMenu(0);
+		}
+	}];
+}
+
 // 托盘把应用窗口带回前台时，如果 inspector 是独立窗口，一起提到最前。
 void wailsAppRaiseInspectorWindow(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{
@@ -254,6 +315,7 @@ static void detachInspectorWhenReady(id inspector, int attempts) {
 
 void wailsAppEnableDevTools(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{
+		installContextMenuObserver();
 		WKWebView *webView = resolveAppWebView();
 		if (webView == NULL) {
 			return;
