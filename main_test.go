@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -14,14 +15,19 @@ import (
 	"local/unfurl/api"
 	"local/unfurl/internal/platform/player"
 	"local/unfurl/internal/repo/remotehttp"
+	"local/unfurl/internal/repo/subscriptions"
 	"local/unfurl/internal/server"
 	"local/unfurl/internal/usecase/fengbao"
+	"local/unfurl/internal/usecase/subscription"
 )
 
 // TestHTTPServiceServesFrontendAtRoot exercises the real composition: the same
 // asset handler Wails gives the native window answers the service port root.
 func TestHTTPServiceServesFrontendAtRoot(t *testing.T) {
-	srv := server.New("127.0.0.1:0", api.NewRouter(application.AssetFileServerFS(assets), api.Deps{Fengbao: newTestFengbaoService()}))
+	srv := server.New("127.0.0.1:0", api.NewRouter(application.AssetFileServerFS(assets), api.Deps{
+		Fengbao:       newTestFengbaoService(),
+		Subscriptions: newTestSubscriptionService(t),
+	}))
 	if err := srv.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -77,6 +83,17 @@ func newTestFengbaoService() *fengbao.Service {
 	return fengbao.New(
 		remotehttp.New(remotehttp.NewClient(15*time.Second)),
 		player.New(),
+		"http://127.0.0.1:12138",
+	)
+}
+
+// newTestSubscriptionService 用临时文件建一套真实依赖；测试只访问前端和
+// healthz，不会触发订阅请求。
+func newTestSubscriptionService(t *testing.T) *subscription.Service {
+	t.Helper()
+	return subscription.New(
+		remotehttp.New(remotehttp.NewClient(15*time.Second)),
+		subscriptions.NewStore(filepath.Join(t.TempDir(), "subscriptions.json")),
 		"http://127.0.0.1:12138",
 	)
 }

@@ -3,8 +3,9 @@ package main
 import (
 	"context"
 	"embed"
-
 	"log"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -14,8 +15,10 @@ import (
 	"local/unfurl/internal/platform/player"
 	"local/unfurl/internal/platform/tray"
 	"local/unfurl/internal/repo/remotehttp"
+	"local/unfurl/internal/repo/subscriptions"
 	"local/unfurl/internal/server"
 	"local/unfurl/internal/usecase/fengbao"
+	"local/unfurl/internal/usecase/subscription"
 )
 
 // Wails uses Go's `embed` package to embed the frontend files into the binary.
@@ -109,17 +112,27 @@ func main() {
 	// Register the tray icon, its menu, and the hide-on-close hook.
 	tray.Setup(app, mainWindow, trayIcon, trayTemplateIcon)
 
+	// The ad filter and the subscription tool share one HTTP client: both only
+	// read remote text.
+	remoteHTTP := remotehttp.New(remotehttp.NewClient(playlistTimeout))
+
 	// The ad filter: fetch a playlist, drop its ad segments, serve the result
 	// from memory on every request. Nothing is stored between requests.
-	fengbaoService := fengbao.New(
-		remotehttp.New(remotehttp.NewClient(playlistTimeout)),
-		player.New(),
+	fengbaoService := fengbao.New(remoteHTTP, player.New(), httpBaseURL)
+
+	// 订阅把详情页解析结果存在本机 JSON 文件里；下载由 HTTP 端点直接吐文件。
+	subscriptionService := subscription.New(
+		remoteHTTP,
+		subscriptions.NewStore(subscriptionStorePath()),
 		httpBaseURL,
 	)
 
 	// Start the HTTP service before the UI runs. Binding happens here rather
 	// than in a goroutine so a port conflict fails fast.
-	httpServer := server.New(httpAddr, api.NewRouter(assetHandler, api.Deps{Fengbao: fengbaoService}))
+	httpServer := server.New(httpAddr, api.NewRouter(assetHandler, api.Deps{
+		Fengbao:       fengbaoService,
+		Subscriptions: subscriptionService,
+	}))
 	if err := httpServer.Start(); err != nil {
 		log.Fatalf("failed to start http server: %v", err)
 	}
@@ -145,4 +158,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+// subscriptionStorePath 返回订阅 JSON 的固定位置。配置目录取不到时退回临时
+// 目录并打日志，工具仍可用，只是重启后订阅可能丢失。
+func subscriptionStorePath() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		log.Printf("cannot locate config dir, subscriptions fall back to temp: %v", err)
+		dir = os.TempDir()
+	}
+	return filepath.Join(dir, "Unfurl", "subscriptions.json")
 }
