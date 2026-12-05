@@ -140,12 +140,6 @@ function SubscriptionRow({
 				<div className="flex items-start justify-between gap-3">
 					<div className="min-w-0">
 						<p className="truncate text-sm font-medium">{sub.name}</p>
-						<p
-							className="truncate text-xs text-muted-foreground"
-							title={sub.url}
-						>
-							{sub.url}
-						</p>
 					</div>
 					<div className="flex shrink-0 gap-1">
 						<ActionButton label="下载" disabled={busy} onClick={onDownload}>
