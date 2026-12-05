@@ -119,7 +119,11 @@ func main() {
 
 	// The ad filter: fetch a playlist, drop its ad segments, serve the result
 	// from memory on every request. Nothing is stored between requests.
-	adblockService := adblock.New(remoteHTTP, player.New(), httpBaseURL)
+	adblockService := adblock.New(remoteHTTP, player.New(func() {
+		// IINA 的窗口全部消失后，把 Unfurl 提回原来的层级。
+		mainWindow.Show()
+		mainWindow.Focus()
+	}), httpBaseURL)
 
 	// 订阅把详情页解析结果存在本机 JSON 文件里；下载由 HTTP 端点直接吐文件。
 	subscriptionService := subscription.New(
