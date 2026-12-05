@@ -3,8 +3,10 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -89,5 +91,130 @@ func TestUnknownUsecaseErrorIsInternal(t *testing.T) {
 	}
 	if got := decodeError(t, rec).Code; got != CodeInternal {
 		t.Fatalf("code = %q, want %q", got, CodeInternal)
+	}
+}
+
+// apiProbe describes one /api endpoint far enough to call it successfully and
+// to know what a successful response must look like.
+type apiProbe struct {
+	method      string
+	path        func(upstreamURL string) string
+	body        func(upstreamURL string) string
+	want        string // "json", "raw" (non-JSON body) or "empty" (204)
+	contentType string // required when want is "raw"
+}
+
+var apiEndpoints = []apiProbe{
+	{
+		method: http.MethodGet,
+		path: func(u string) string {
+			return "/api/fengbao/analyze?url=" + url.QueryEscape(u+"/index.m3u8")
+		},
+		want: "json",
+	},
+	{
+		method:      http.MethodGet,
+		path:        func(u string) string { return "/api/fengbao/playlist?url=" + url.QueryEscape(u+"/index.m3u8") },
+		want:        "raw",
+		contentType: "application/vnd.apple.mpegurl",
+	},
+	{
+		method: http.MethodPost,
+		path:   func(string) string { return "/api/fengbao/open" },
+		body:   func(u string) string { return `{"url":"` + u + `/index.m3u8"}` },
+		want:   "empty",
+	},
+}
+
+// barePath strips the query so a probe can be turned into a malformed request.
+func (p apiProbe) barePath(upstreamURL string) string {
+	return strings.SplitN(p.path(upstreamURL), "?", 2)[0]
+}
+
+func TestAPIEndpointProtocolCoverage(t *testing.T) {
+	upstream := newPlaylistServer(adPlaylist, http.StatusOK)
+	defer upstream.Close()
+	engine := newTestEngine(upstream, &stubLauncher{})
+
+	registered := map[string]bool{}
+	for _, r := range engine.Routes() {
+		if isAPIPath(r.Path) {
+			registered[r.Method+" "+r.Path] = true
+		}
+	}
+	probed := map[string]bool{}
+	for _, p := range apiEndpoints {
+		probed[p.method+" "+p.barePath(upstream.URL)] = true
+	}
+	for key := range registered {
+		if !probed[key] {
+			t.Errorf("API route %s has no probe; register it in apiEndpoints", key)
+		}
+	}
+	for key := range probed {
+		if !registered[key] {
+			t.Errorf("apiEndpoints lists %s but the router has no such route", key)
+		}
+	}
+
+	for _, p := range apiEndpoints {
+		t.Run("success "+p.method+" "+p.barePath(upstream.URL), func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			var body io.Reader
+			if p.body != nil {
+				body = strings.NewReader(p.body(upstream.URL))
+			}
+			req := httptest.NewRequest(p.method, p.path(upstream.URL), body)
+			if p.body != nil {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			engine.ServeHTTP(rec, req)
+
+			switch p.want {
+			case "empty":
+				if rec.Code != http.StatusNoContent {
+					t.Fatalf("status = %d, want %d", rec.Code, http.StatusNoContent)
+				}
+				if rec.Body.Len() != 0 {
+					t.Fatalf("body = %q, want empty", rec.Body.String())
+				}
+			case "raw":
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+				}
+				if ct := rec.Header().Get("Content-Type"); ct != p.contentType {
+					t.Fatalf("content-type = %q, want %q", ct, p.contentType)
+				}
+			case "json":
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+				}
+				if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+					t.Fatalf("content-type = %q, want JSON", ct)
+				}
+				if !json.Valid(rec.Body.Bytes()) {
+					t.Fatalf("body is not JSON: %s", rec.Body.String())
+				}
+			default:
+				t.Fatalf("probe %s %s has unknown want %q", p.method, p.barePath(upstream.URL), p.want)
+			}
+		})
+	}
+
+	// Every endpoint must also fail with the protocol envelope when the
+	// request is malformed; exception endpoints are no exception here.
+	for _, p := range apiEndpoints {
+		t.Run("failure "+p.method+" "+p.barePath(upstream.URL), func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(p.method, p.barePath(upstream.URL), nil)
+			engine.ServeHTTP(rec, req)
+
+			if rec.Code >= 200 && rec.Code < 300 {
+				t.Fatalf("malformed request succeeded with %d", rec.Code)
+			}
+			if got := decodeError(t, rec).Code; got == "" {
+				t.Fatal("error envelope has an empty code")
+			}
+		})
 	}
 }
