@@ -21,7 +21,7 @@
 - 更新：重新抓页面，追加/替换集数，保留用户改过的名称。
 - 删除：只删本机记录。
 - 下载：UTF-8 的 m3u，去掉 logo，每条指向
-  `http://127.0.0.1:12138/api/fengbao/playlist?url=…`。
+  `http://127.0.0.1:12138/api/bf/adblock/playlist?url=…`。
 - 列表显示名称、链接、集数、最后更新时间。
 - 添加/更新/下载有加载态；失败有明确提示。
 
@@ -78,7 +78,7 @@
 
 ### 4.3 怎么下载
 
-**A. Wails 原生保存 + 浏览器直连链接（选定）**。点下载时先看环境：Wails 里调 `Dialog.SaveFile` 让用户选路径并写文件；普通浏览器里直接打开 `GET /api/fengbao/subscriptions/:id/playlist.m3u`，浏览器按 `Content-Disposition` 保存。两条路径共用同一份 `Export` 字节。
+**A. Wails 原生保存 + 浏览器直连链接（选定）**。点下载时先看环境：Wails 里调 `Dialog.SaveFile` 让用户选路径并写文件；普通浏览器里直接打开 `GET /api/bf/subscriptions/:id/playlist.m3u`，浏览器按 `Content-Disposition` 保存。两条路径共用同一份 `Export` 字节。
 
 **B. 只用 HTTP 数据流链接**。实现最简单，浏览器和 Wails 都只是打开链接；但用户明确要求 Wails 里弹系统保存框，已否。
 
@@ -112,12 +112,12 @@ internal/repo/subscriptions/                 JSON 文件存储
 internal/repo/remotehttp/                    通用远程文本抓取（由 remoteplaylist 改名）
 internal/platform/filesaver/                 原生保存对话框 + 写文件
 api/subscriptions.go                         HTTP 路由、DTO、错误映射、m3u 下载端点
-frontend/src/tools/fengbao-subscriptions/    页面、接口封装、子组件
+frontend/src/tools/bf-subscriptions/    页面、接口封装、子组件
 ```
 
 依赖方向照仓库约定：domain 不 import 外层；usecase 只依赖 domain 和自己声明的接口；repo/platform 实现接口；api 只做协议转换；组装只在 `main.go`。
 
-`remoteplaylist` 改名 `remotehttp`：这个抓取器（浏览器 UA、Referer、15 秒超时、最多 5 次重定向、4MB 上限）现在既要抓 m3u8 也要抓 HTML 页面，名字改成中性的。行为不变，`fengbao` 用例的接口签名本来就一致，不用动。
+`remoteplaylist` 改名 `remotehttp`：这个抓取器（浏览器 UA、Referer、15 秒超时、最多 5 次重定向、4MB 上限）现在既要抓 m3u8 也要抓 HTML 页面，名字改成中性的。行为不变，`bf-adblock` 用例的接口签名本来就一致，不用动。
 
 ### 5.2 页面解析（domain/bfzy）
 
@@ -230,7 +230,7 @@ m3u 生成：
 ```
 #EXTM3U
 #EXTINF:-1,20260905第1期
-http://127.0.0.1:12138/api/fengbao/playlist?url=https%3A%2F%2Fv.fengbao14.com%2F…
+http://127.0.0.1:12138/api/bf/adblock/playlist?url=https%3A%2F%2Fv.fengbao14.com%2F…
 ```
 
 - 一条一集，顺序和页面一致。
@@ -255,13 +255,13 @@ HTTP 下载的错误仍是 404/500 的 JSON 信封；Wails 保存失败由 `File
 ### 5.5 HTTP 接口
 
 ```
-GET    /api/fengbao/subscriptions                 列表
-POST   /api/fengbao/subscriptions                 添加 {"url":"..."}
-PATCH  /api/fengbao/subscriptions/:id             改名/换链接 {"name":"...","url":"..."}
-DELETE /api/fengbao/subscriptions/:id             删除
-POST   /api/fengbao/subscriptions/:id/refresh     重新解析
-POST   /api/fengbao/subscriptions/:id/save        Wails 原生保存 {"path":"..."}
-GET    /api/fengbao/subscriptions/:id/playlist.m3u 浏览器下载 m3u（非 JSON 成功响应）
+GET    /api/bf/subscriptions                 列表
+POST   /api/bf/subscriptions                 添加 {"url":"..."}
+PATCH  /api/bf/subscriptions/:id             改名/换链接 {"name":"...","url":"..."}
+DELETE /api/bf/subscriptions/:id             删除
+POST   /api/bf/subscriptions/:id/refresh     重新解析
+POST   /api/bf/subscriptions/:id/save        Wails 原生保存 {"path":"..."}
+GET    /api/bf/subscriptions/:id/playlist.m3u 浏览器下载 m3u（非 JSON 成功响应）
 ```
 
 DTO：
@@ -281,7 +281,7 @@ DTO：
 
 - 添加成功 201；PATCH/refresh 200；DELETE 204。
 - 保存成功 200，返回 `{"path":"/Users/…/背后 第二季.m3u"}`；用户取消返回 `{"path":""}`，仍是 200；写失败 500 `subscription_save_failed`。
-- 浏览器下载成功 200，`Content-Type: audio/x-mpegurl`，`Content-Disposition: attachment; filename="subscription.m3u"; filename*=UTF-8''<编码后的剧名.m3u>`。文件内容就是 `Export` 的字节；错误路径仍是 JSON 信封，ID 不存在 404 `subscription_not_found`。这是继 `/api/fengbao/playlist` 之后第二个「成功非 JSON、失败仍 JSON」的端点，响应协议文档的例外列表要同步。
+- 浏览器下载成功 200，`Content-Type: audio/x-mpegurl`，`Content-Disposition: attachment; filename="subscription.m3u"; filename*=UTF-8''<编码后的剧名.m3u>`。文件内容就是 `Export` 的字节；错误路径仍是 JSON 信封，ID 不存在 404 `subscription_not_found`。这是继 `/api/bf/adblock/playlist` 之后第二个「成功非 JSON、失败仍 JSON」的端点，响应协议文档的例外列表要同步。
 - 错误码：
 
 | code | 状态 | 场景 |
@@ -298,15 +298,15 @@ DTO：
 
 ### 5.6 两条下载路径
 
-**Wails 里**：行内「下载」→ `POST /api/fengbao/subscriptions/:id/save` → 服务端 `filesaver` 调 `Dialog.SaveFile` → 写文件 → 返回路径。取消返回空 path，不算错误。请求超时放宽到 5 分钟，避免用户选路径时前端先报超时。
+**Wails 里**：行内「下载」→ `POST /api/bf/subscriptions/:id/save` → 服务端 `filesaver` 调 `Dialog.SaveFile` → 写文件 → 返回路径。取消返回空 path，不算错误。请求超时放宽到 5 分钟，避免用户选路径时前端先报超时。
 
-**普通浏览器里**：同一个按钮直接 `window.open` `GET /api/fengbao/subscriptions/:id/playlist.m3u`，浏览器按 `Content-Disposition` 保存，页面不做 Blob。
+**普通浏览器里**：同一个按钮直接 `window.open` `GET /api/bf/subscriptions/:id/playlist.m3u`，浏览器按 `Content-Disposition` 保存，页面不做 Blob。
 
 环境判断：`window.chrome?.webview` 或 `window.webkit?.messageHandlers?.external` 为真时按 Wails 处理，否则按浏览器。两条路径共用 `Export` 的字节；raw 端点给浏览器，save 端点只给 Wails。下载链接固定，更新订阅后同一个地址返回新集数，也能直接填进播放器当订阅源。
 
 ### 5.7 前端
 
-注册表加一条：id `fengbao-subscriptions`，名称「暴风资源订阅」，分组「IPTV」，图标 `ListVideo`，`lazy(() => import('./fengbao-subscriptions'))`。路由和侧边栏不动。
+注册表加一条：id `bf-subscriptions`，名称「暴风资源订阅」，分组「IPTV」，图标 `ListVideo`，`lazy(() => import('./bf-subscriptions'))`。路由和侧边栏不动。
 
 ```
 [ 暴风资源详情页链接                    ] [添加]
@@ -321,7 +321,7 @@ DTO：
 Wails 里下载会弹系统保存对话框；浏览器里直接打开下载链接。播放时 Unfurl 需要保持运行。
 ```
 
-- 数据走 SWR：key `/api/fengbao/subscriptions`，fetcher 用 `silent: true`，失败在页面里显示错误和「重试」。
+- 数据走 SWR：key `/api/bf/subscriptions`，fetcher 用 `silent: true`，失败在页面里显示错误和「重试」。
 - 添加：`request` silent，失败在输入框下方就地显示；成功后清空输入、`mutate`。
 - 更新：POST refresh，行内按钮转圈；失败用默认 toast（没有就地位置）。
 - 下载：Wails 里 POST save，按钮转圈等原生对话框；浏览器里直接 `window.open` 下载链接。成功不弹 toast，取消不提示。
@@ -336,13 +336,13 @@ Wails 里下载会弹系统保存对话框；浏览器里直接打开下载链�
 
 `main.go`：
 
-- 同一个 `remotehttp.Fetcher` 给 fengbao 和 subscription 用。
+- 同一个 `remotehttp.Fetcher` 给 adblock 和 subscription 用。
 - 存储路径 `os.UserConfigDir()` + `Unfurl/subscriptions.json`；取不到配置目录时退回 `os.TempDir()` 并打日志。
 - `filesaver.New()`。
 - `subscription.New(source, store, filesaver.New(), httpBaseURL)`。
 - `api.Deps` 加 `Subscriptions`。
 
-`remoteplaylist` → `remotehttp` 的改名同步改 `main.go`、`api/fengbao_test.go` 的 import 和注释；行为不变。
+`remoteplaylist` → `remotehttp` 的改名同步改 `main.go`、`api/adblock_test.go` 的 import 和注释；行为不变。
 
 ## 6. 测试与验证
 

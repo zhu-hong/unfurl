@@ -12,7 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"local/unfurl/internal/usecase/fengbao"
+	"local/unfurl/internal/usecase/adblock"
 	"local/unfurl/internal/usecase/subscription"
 )
 
@@ -32,33 +32,33 @@ func decodeError(t *testing.T, rec *httptest.ResponseRecorder) errorBody {
 func TestAnalyseMissingURLErrorCode(t *testing.T) {
 	engine := newTestEngine(newPlaylistServer("", http.StatusOK), &stubLauncher{})
 	rec := httptest.NewRecorder()
-	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/fengbao/analyze", nil))
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/bf/adblock/analyze", nil))
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
 	}
-	if got := decodeError(t, rec).Code; got != CodeFengbaoBadURL {
-		t.Fatalf("code = %q, want %q", got, CodeFengbaoBadURL)
+	if got := decodeError(t, rec).Code; got != CodeAdBlockBadURL {
+		t.Fatalf("code = %q, want %q", got, CodeAdBlockBadURL)
 	}
 }
 
 func TestPlaylistMissingURLErrorCode(t *testing.T) {
 	engine := newTestEngine(newPlaylistServer("", http.StatusOK), &stubLauncher{})
 	rec := httptest.NewRecorder()
-	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/fengbao/playlist", nil))
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/bf/adblock/playlist", nil))
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
 	}
-	if got := decodeError(t, rec).Code; got != CodeFengbaoBadURL {
-		t.Fatalf("code = %q, want %q", got, CodeFengbaoBadURL)
+	if got := decodeError(t, rec).Code; got != CodeAdBlockBadURL {
+		t.Fatalf("code = %q, want %q", got, CodeAdBlockBadURL)
 	}
 }
 
 func TestOpenRejectsNonJSONBody(t *testing.T) {
 	engine := newTestEngine(newPlaylistServer("", http.StatusOK), &stubLauncher{})
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/fengbao/open", strings.NewReader("not json"))
+	req := httptest.NewRequest(http.MethodPost, "/api/bf/adblock/open", strings.NewReader("not json"))
 	req.Header.Set("Content-Type", "application/json")
 	engine.ServeHTTP(rec, req)
 
@@ -73,15 +73,15 @@ func TestOpenRejectsNonJSONBody(t *testing.T) {
 func TestOpenRejectsEmptyURL(t *testing.T) {
 	engine := newTestEngine(newPlaylistServer("", http.StatusOK), &stubLauncher{})
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/fengbao/open", strings.NewReader(`{}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/bf/adblock/open", strings.NewReader(`{}`))
 	req.Header.Set("Content-Type", "application/json")
 	engine.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
 	}
-	if got := decodeError(t, rec).Code; got != CodeFengbaoBadURL {
-		t.Fatalf("code = %q, want %q", got, CodeFengbaoBadURL)
+	if got := decodeError(t, rec).Code; got != CodeAdBlockBadURL {
+		t.Fatalf("code = %q, want %q", got, CodeAdBlockBadURL)
 	}
 }
 
@@ -118,70 +118,70 @@ var apiEndpoints = []apiProbe{
 	{
 		method: http.MethodGet,
 		path: func(u string) string {
-			return "/api/fengbao/analyze?url=" + url.QueryEscape(u+"/index.m3u8")
+			return "/api/bf/adblock/analyze?url=" + url.QueryEscape(u+"/index.m3u8")
 		},
 		want: "json",
 	},
 	{
 		method:      http.MethodGet,
-		path:        func(u string) string { return "/api/fengbao/playlist?url=" + url.QueryEscape(u+"/index.m3u8") },
+		path:        func(u string) string { return "/api/bf/adblock/playlist?url=" + url.QueryEscape(u+"/index.m3u8") },
 		want:        "raw",
 		contentType: "application/vnd.apple.mpegurl",
 	},
 	{
 		method: http.MethodPost,
-		path:   func(string) string { return "/api/fengbao/open" },
+		path:   func(string) string { return "/api/bf/adblock/open" },
 		body:   func(u string) string { return `{"url":"` + u + `/index.m3u8"}` },
 		want:   "empty",
 	},
 	{
 		method:      http.MethodGet,
-		path:        func(string) string { return "/api/fengbao/subscriptions" },
+		path:        func(string) string { return "/api/bf/subscriptions" },
 		want:        "json",
 		skipFailure: true,
 	},
 	{
 		method: http.MethodPost,
-		path:   func(string) string { return "/api/fengbao/subscriptions" },
+		path:   func(string) string { return "/api/bf/subscriptions" },
 		body:   func(u string) string { return `{"url":"` + u + `/detail"}` },
 		want:   "json",
 		status: http.StatusCreated,
 	},
 	{
 		method: http.MethodPatch,
-		path:   func(string) string { return "/api/fengbao/subscriptions/probe" },
-		route:  "/api/fengbao/subscriptions/:id",
+		path:   func(string) string { return "/api/bf/subscriptions/probe" },
+		route:  "/api/bf/subscriptions/:id",
 		body:   func(string) string { return `{"name":"probe"}` },
 		want:   "json",
 	},
 	{
 		method:      http.MethodPost,
-		path:        func(string) string { return "/api/fengbao/subscriptions/probe/refresh" },
-		route:       "/api/fengbao/subscriptions/:id/refresh",
+		path:        func(string) string { return "/api/bf/subscriptions/probe/refresh" },
+		route:       "/api/bf/subscriptions/:id/refresh",
 		want:        "json",
-		failurePath: "/api/fengbao/subscriptions/missing/refresh",
+		failurePath: "/api/bf/subscriptions/missing/refresh",
 	},
 	{
 		method:      http.MethodPost,
-		path:        func(string) string { return "/api/fengbao/subscriptions/probe/save" },
-		route:       "/api/fengbao/subscriptions/:id/save",
+		path:        func(string) string { return "/api/bf/subscriptions/probe/save" },
+		route:       "/api/bf/subscriptions/:id/save",
 		want:        "json",
-		failurePath: "/api/fengbao/subscriptions/missing/save",
+		failurePath: "/api/bf/subscriptions/missing/save",
 	},
 	{
 		method:      http.MethodGet,
-		path:        func(string) string { return "/api/fengbao/subscriptions/probe/playlist.m3u" },
-		route:       "/api/fengbao/subscriptions/:id/playlist.m3u",
+		path:        func(string) string { return "/api/bf/subscriptions/probe/playlist.m3u" },
+		route:       "/api/bf/subscriptions/:id/playlist.m3u",
 		want:        "raw",
 		contentType: "audio/x-mpegurl",
-		failurePath: "/api/fengbao/subscriptions/missing/playlist.m3u",
+		failurePath: "/api/bf/subscriptions/missing/playlist.m3u",
 	},
 	{
 		method:      http.MethodDelete,
-		path:        func(string) string { return "/api/fengbao/subscriptions/probe" },
-		route:       "/api/fengbao/subscriptions/:id",
+		path:        func(string) string { return "/api/bf/subscriptions/probe" },
+		route:       "/api/bf/subscriptions/:id",
 		want:        "empty",
-		failurePath: "/api/fengbao/subscriptions/missing",
+		failurePath: "/api/bf/subscriptions/missing",
 	},
 }
 
@@ -323,11 +323,11 @@ var protocolCodes = []string{
 	CodeNotFound,
 	CodeMethodNotAllowed,
 	CodeBadRequest,
-	CodeFengbaoBadURL,
-	CodeFengbaoInvalidPlaylist,
-	CodeFengbaoUnsupported,
-	CodeFengbaoPlayerUnavailable,
-	CodeFengbaoUpstreamError,
+	CodeAdBlockBadURL,
+	CodeAdBlockInvalidPlaylist,
+	CodeAdBlockUnsupported,
+	CodeAdBlockPlayerUnavailable,
+	CodeAdBlockUpstreamError,
 	CodeSubscriptionBadURL,
 	CodeSubscriptionDuplicate,
 	CodeSubscriptionNotFound,
@@ -351,7 +351,7 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 	notFoundEngine := newTestEngine(notFound, &stubLauncher{})
 	htmlEngine := newTestEngine(html, &stubLauncher{})
 	liveEngine := newTestEngine(live, &stubLauncher{})
-	unavailableEngine := newTestEngine(ok, &stubLauncher{err: fengbao.ErrPlayerUnavailable})
+	unavailableEngine := newTestEngine(ok, &stubLauncher{err: adblock.ErrPlayerUnavailable})
 	subscriptionUpstreamEngine := newSubscriptionEngine(subscription.New(
 		&fakePageSource{err: errors.New("boom")},
 		newMemoryStore(),
@@ -373,7 +373,7 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 
 	analyze := func(source string) *http.Request {
 		return httptest.NewRequest(http.MethodGet,
-			"/api/fengbao/analyze?url="+url.QueryEscape(source+"/index.m3u8"), nil)
+			"/api/bf/adblock/analyze?url="+url.QueryEscape(source+"/index.m3u8"), nil)
 	}
 	openBody := `{"url":"` + ok.URL + `/index.m3u8"}`
 
@@ -383,19 +383,19 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 		req    *http.Request
 	}{
 		{CodeNotFound, okEngine, httptest.NewRequest(http.MethodGet, "/api/does-not-exist", nil)},
-		{CodeMethodNotAllowed, okEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/analyze", nil)},
-		{CodeBadRequest, okEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/open", strings.NewReader("nope"))},
-		{CodeFengbaoBadURL, okEngine, httptest.NewRequest(http.MethodGet, "/api/fengbao/analyze", nil)},
-		{CodeFengbaoInvalidPlaylist, htmlEngine, analyze(html.URL)},
-		{CodeFengbaoUnsupported, liveEngine, analyze(live.URL)},
-		{CodeFengbaoUpstreamError, notFoundEngine, analyze(notFound.URL)},
-		{CodeFengbaoPlayerUnavailable, unavailableEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/open", strings.NewReader(openBody))},
-		{CodeSubscriptionBadURL, okEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/subscriptions", strings.NewReader(`{"url":"ftp://x"}`))},
-		{CodeSubscriptionDuplicate, okEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/subscriptions", strings.NewReader(`{"url":"https://example.com/detail"}`))},
-		{CodeSubscriptionNotFound, okEngine, httptest.NewRequest(http.MethodDelete, "/api/fengbao/subscriptions/missing", nil)},
-		{CodeSubscriptionUpstream, subscriptionUpstreamEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/subscriptions", strings.NewReader(`{"url":"https://example.com/new"}`))},
-		{CodeSubscriptionInvalidPage, subscriptionInvalidEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/subscriptions", strings.NewReader(`{"url":"https://example.com/new"}`))},
-		{CodeSubscriptionSaveFailed, subscriptionSaveEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/subscriptions/probe/save", nil)},
+		{CodeMethodNotAllowed, okEngine, httptest.NewRequest(http.MethodPost, "/api/bf/adblock/analyze", nil)},
+		{CodeBadRequest, okEngine, httptest.NewRequest(http.MethodPost, "/api/bf/adblock/open", strings.NewReader("nope"))},
+		{CodeAdBlockBadURL, okEngine, httptest.NewRequest(http.MethodGet, "/api/bf/adblock/analyze", nil)},
+		{CodeAdBlockInvalidPlaylist, htmlEngine, analyze(html.URL)},
+		{CodeAdBlockUnsupported, liveEngine, analyze(live.URL)},
+		{CodeAdBlockUpstreamError, notFoundEngine, analyze(notFound.URL)},
+		{CodeAdBlockPlayerUnavailable, unavailableEngine, httptest.NewRequest(http.MethodPost, "/api/bf/adblock/open", strings.NewReader(openBody))},
+		{CodeSubscriptionBadURL, okEngine, httptest.NewRequest(http.MethodPost, "/api/bf/subscriptions", strings.NewReader(`{"url":"ftp://x"}`))},
+		{CodeSubscriptionDuplicate, okEngine, httptest.NewRequest(http.MethodPost, "/api/bf/subscriptions", strings.NewReader(`{"url":"https://example.com/detail"}`))},
+		{CodeSubscriptionNotFound, okEngine, httptest.NewRequest(http.MethodDelete, "/api/bf/subscriptions/missing", nil)},
+		{CodeSubscriptionUpstream, subscriptionUpstreamEngine, httptest.NewRequest(http.MethodPost, "/api/bf/subscriptions", strings.NewReader(`{"url":"https://example.com/new"}`))},
+		{CodeSubscriptionInvalidPage, subscriptionInvalidEngine, httptest.NewRequest(http.MethodPost, "/api/bf/subscriptions", strings.NewReader(`{"url":"https://example.com/new"}`))},
+		{CodeSubscriptionSaveFailed, subscriptionSaveEngine, httptest.NewRequest(http.MethodPost, "/api/bf/subscriptions/probe/save", nil)},
 	}
 
 	produced := map[string]bool{}

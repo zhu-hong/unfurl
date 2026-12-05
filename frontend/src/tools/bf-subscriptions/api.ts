@@ -10,7 +10,7 @@ export type Subscription = {
 	updatedAt: string
 }
 
-const BASE = '/api/fengbao/subscriptions'
+const BASE = '/api/bf/subscriptions'
 
 // listSubscriptions 由 SWR 调用，错误在页面里就地展示，不再弹 toast。
 export function listSubscriptions(): Promise<Subscription[]> {

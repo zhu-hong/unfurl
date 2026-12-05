@@ -18,7 +18,7 @@ import (
 	"local/unfurl/internal/repo/remotehttp"
 	"local/unfurl/internal/repo/subscriptions"
 	"local/unfurl/internal/server"
-	"local/unfurl/internal/usecase/fengbao"
+	"local/unfurl/internal/usecase/adblock"
 	"local/unfurl/internal/usecase/subscription"
 )
 
@@ -26,7 +26,7 @@ import (
 // asset handler Wails gives the native window answers the service port root.
 func TestHTTPServiceServesFrontendAtRoot(t *testing.T) {
 	srv := server.New("127.0.0.1:0", api.NewRouter(application.AssetFileServerFS(assets), api.Deps{
-		Fengbao:       newTestFengbaoService(),
+		AdBlock:       newTestAdBlockService(),
 		Subscriptions: newTestSubscriptionService(t),
 	}))
 	if err := srv.Start(); err != nil {
@@ -80,8 +80,8 @@ func TestHTTPServiceServesFrontendAtRoot(t *testing.T) {
 
 // newTestHLSService builds the filter with real dependencies. The player is the
 // platform launcher; the test never calls it.
-func newTestFengbaoService() *fengbao.Service {
-	return fengbao.New(
+func newTestAdBlockService() *adblock.Service {
+	return adblock.New(
 		remotehttp.New(remotehttp.NewClient(15*time.Second)),
 		player.New(),
 		"http://127.0.0.1:12138",

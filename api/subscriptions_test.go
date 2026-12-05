@@ -177,7 +177,7 @@ func decodeSubscription(t *testing.T, rec *httptest.ResponseRecorder) subscripti
 
 func TestListSubscriptions(t *testing.T) {
 	engine := newSubscriptionEngine(newTestSubscriptionService())
-	rec := doJSON(t, engine, http.MethodGet, "/api/fengbao/subscriptions", "")
+	rec := doJSON(t, engine, http.MethodGet, "/api/bf/subscriptions", "")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
@@ -197,7 +197,7 @@ func TestListSubscriptions(t *testing.T) {
 func TestCreateSubscription(t *testing.T) {
 	svc := newTestSubscriptionService()
 	engine := newSubscriptionEngine(svc)
-	rec := doJSON(t, engine, http.MethodPost, "/api/fengbao/subscriptions", `{"url":"https://example.com/new"}`)
+	rec := doJSON(t, engine, http.MethodPost, "/api/bf/subscriptions", `{"url":"https://example.com/new"}`)
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
@@ -217,7 +217,7 @@ func TestCreateSubscription(t *testing.T) {
 
 func TestCreateRejectsBadURL(t *testing.T) {
 	engine := newSubscriptionEngine(newTestSubscriptionService())
-	rec := doJSON(t, engine, http.MethodPost, "/api/fengbao/subscriptions", `{"url":"ftp://x"}`)
+	rec := doJSON(t, engine, http.MethodPost, "/api/bf/subscriptions", `{"url":"ftp://x"}`)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d", rec.Code)
@@ -229,7 +229,7 @@ func TestCreateRejectsBadURL(t *testing.T) {
 
 func TestCreateRejectsDuplicate(t *testing.T) {
 	engine := newSubscriptionEngine(newTestSubscriptionService())
-	rec := doJSON(t, engine, http.MethodPost, "/api/fengbao/subscriptions", `{"url":"https://example.com/detail"}`)
+	rec := doJSON(t, engine, http.MethodPost, "/api/bf/subscriptions", `{"url":"https://example.com/detail"}`)
 
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
@@ -246,7 +246,7 @@ func TestCreateInvalidPage(t *testing.T) {
 		&fakeSaver{},
 		"http://127.0.0.1:12138",
 	)
-	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/fengbao/subscriptions", `{"url":"https://example.com/new"}`)
+	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/bf/subscriptions", `{"url":"https://example.com/new"}`)
 
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
@@ -263,7 +263,7 @@ func TestCreateUpstreamError(t *testing.T) {
 		&fakeSaver{},
 		"http://127.0.0.1:12138",
 	)
-	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/fengbao/subscriptions", `{"url":"https://example.com/new"}`)
+	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/bf/subscriptions", `{"url":"https://example.com/new"}`)
 
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
@@ -275,7 +275,7 @@ func TestCreateUpstreamError(t *testing.T) {
 
 func TestCreateRejectsNonJSONBody(t *testing.T) {
 	engine := newSubscriptionEngine(newTestSubscriptionService())
-	rec := doJSON(t, engine, http.MethodPost, "/api/fengbao/subscriptions", "nope")
+	rec := doJSON(t, engine, http.MethodPost, "/api/bf/subscriptions", "nope")
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d", rec.Code)
@@ -287,7 +287,7 @@ func TestCreateRejectsNonJSONBody(t *testing.T) {
 
 func TestUpdateSubscription(t *testing.T) {
 	engine := newSubscriptionEngine(newTestSubscriptionService())
-	rec := doJSON(t, engine, http.MethodPatch, "/api/fengbao/subscriptions/probe", `{"name":"新名"}`)
+	rec := doJSON(t, engine, http.MethodPatch, "/api/bf/subscriptions/probe", `{"name":"新名"}`)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
@@ -300,7 +300,7 @@ func TestUpdateSubscription(t *testing.T) {
 
 func TestUpdateMissing(t *testing.T) {
 	engine := newSubscriptionEngine(newTestSubscriptionService())
-	rec := doJSON(t, engine, http.MethodPatch, "/api/fengbao/subscriptions/missing", `{"name":"新名"}`)
+	rec := doJSON(t, engine, http.MethodPatch, "/api/bf/subscriptions/missing", `{"name":"新名"}`)
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d", rec.Code)
@@ -312,7 +312,7 @@ func TestUpdateMissing(t *testing.T) {
 
 func TestDeleteSubscription(t *testing.T) {
 	engine := newSubscriptionEngine(newTestSubscriptionService())
-	rec := doJSON(t, engine, http.MethodDelete, "/api/fengbao/subscriptions/probe", "")
+	rec := doJSON(t, engine, http.MethodDelete, "/api/bf/subscriptions/probe", "")
 
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
@@ -321,7 +321,7 @@ func TestDeleteSubscription(t *testing.T) {
 		t.Fatalf("body = %q, want empty", rec.Body.String())
 	}
 
-	second := doJSON(t, engine, http.MethodDelete, "/api/fengbao/subscriptions/probe", "")
+	second := doJSON(t, engine, http.MethodDelete, "/api/bf/subscriptions/probe", "")
 	if second.Code != http.StatusNotFound {
 		t.Fatalf("second status = %d", second.Code)
 	}
@@ -337,7 +337,7 @@ func TestRefreshSubscription(t *testing.T) {
 		&fakeSaver{},
 		"http://127.0.0.1:12138",
 	)
-	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/fengbao/subscriptions/probe/refresh", "")
+	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/bf/subscriptions/probe/refresh", "")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
@@ -349,7 +349,7 @@ func TestRefreshSubscription(t *testing.T) {
 
 func TestPlaylistFile(t *testing.T) {
 	engine := newSubscriptionEngine(newTestSubscriptionService())
-	rec := doJSON(t, engine, http.MethodGet, "/api/fengbao/subscriptions/probe/playlist.m3u", "")
+	rec := doJSON(t, engine, http.MethodGet, "/api/bf/subscriptions/probe/playlist.m3u", "")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
@@ -363,9 +363,9 @@ func TestPlaylistFile(t *testing.T) {
 	}
 	want := "#EXTM3U\n" +
 		"#EXTINF:-1,第1集\n" +
-		"http://127.0.0.1:12138/api/fengbao/playlist?url=https%3A%2F%2Fcdn.example.com%2F1.m3u8\n" +
+		"http://127.0.0.1:12138/api/bf/adblock/playlist?url=https%3A%2F%2Fcdn.example.com%2F1.m3u8\n" +
 		"#EXTINF:-1,第2集\n" +
-		"http://127.0.0.1:12138/api/fengbao/playlist?url=https%3A%2F%2Fcdn.example.com%2F2.m3u8\n"
+		"http://127.0.0.1:12138/api/bf/adblock/playlist?url=https%3A%2F%2Fcdn.example.com%2F2.m3u8\n"
 	if rec.Body.String() != want {
 		t.Fatalf("body = %q, want %q", rec.Body.String(), want)
 	}
@@ -373,7 +373,7 @@ func TestPlaylistFile(t *testing.T) {
 
 func TestPlaylistMissing(t *testing.T) {
 	engine := newSubscriptionEngine(newTestSubscriptionService())
-	rec := doJSON(t, engine, http.MethodGet, "/api/fengbao/subscriptions/missing/playlist.m3u", "")
+	rec := doJSON(t, engine, http.MethodGet, "/api/bf/subscriptions/missing/playlist.m3u", "")
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
@@ -390,7 +390,7 @@ func TestListStorageError(t *testing.T) {
 		&fakeSaver{},
 		"http://127.0.0.1:12138",
 	)
-	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodGet, "/api/fengbao/subscriptions", "")
+	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodGet, "/api/bf/subscriptions", "")
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d", rec.Code)
@@ -417,7 +417,7 @@ func TestCreateUpstream403(t *testing.T) {
 		&fakeSaver{},
 		"http://127.0.0.1:12138",
 	)
-	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/fengbao/subscriptions", `{"url":"`+upstream.URL+`"}`)
+	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/bf/subscriptions", `{"url":"`+upstream.URL+`"}`)
 
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
@@ -429,7 +429,7 @@ func TestCreateUpstream403(t *testing.T) {
 
 func TestSaveSubscription(t *testing.T) {
 	engine := newSubscriptionEngine(newTestSubscriptionService())
-	rec := doJSON(t, engine, http.MethodPost, "/api/fengbao/subscriptions/probe/save", "")
+	rec := doJSON(t, engine, http.MethodPost, "/api/bf/subscriptions/probe/save", "")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
@@ -450,7 +450,7 @@ func TestSaveCancel(t *testing.T) {
 		&fakeSaver{cancelled: true},
 		"http://127.0.0.1:12138",
 	)
-	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/fengbao/subscriptions/probe/save", "")
+	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/bf/subscriptions/probe/save", "")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
@@ -471,7 +471,7 @@ func TestSaveFailed(t *testing.T) {
 		&fakeSaver{err: errors.New("disk full")},
 		"http://127.0.0.1:12138",
 	)
-	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/fengbao/subscriptions/probe/save", "")
+	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/bf/subscriptions/probe/save", "")
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d", rec.Code)
@@ -483,7 +483,7 @@ func TestSaveFailed(t *testing.T) {
 
 func TestSaveMissing(t *testing.T) {
 	engine := newSubscriptionEngine(newTestSubscriptionService())
-	rec := doJSON(t, engine, http.MethodPost, "/api/fengbao/subscriptions/missing/save", "")
+	rec := doJSON(t, engine, http.MethodPost, "/api/bf/subscriptions/missing/save", "")
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d", rec.Code)

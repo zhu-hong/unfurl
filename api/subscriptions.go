@@ -31,16 +31,16 @@ type saveResponse struct {
 }
 
 // registerSubscriptionRoutes mounts the detail-page subscriptions. The routes
-// are under /api/fengbao because they feed the same ad-filtered playlist.
+// are under /api/bf because they feed the same ad-filtered playlist.
 func registerSubscriptionRoutes(engine *gin.Engine, deps Deps) {
 	api := engine.Group("/api")
-	api.GET("/fengbao/subscriptions", listSubscriptions(deps))
-	api.POST("/fengbao/subscriptions", createSubscription(deps))
-	api.PATCH("/fengbao/subscriptions/:id", updateSubscription(deps))
-	api.DELETE("/fengbao/subscriptions/:id", deleteSubscription(deps))
-	api.POST("/fengbao/subscriptions/:id/refresh", refreshSubscription(deps))
-	api.POST("/fengbao/subscriptions/:id/save", saveSubscription(deps))
-	api.GET("/fengbao/subscriptions/:id/playlist.m3u", serveSubscriptionPlaylist(deps))
+	api.GET("/bf/subscriptions", listSubscriptions(deps))
+	api.POST("/bf/subscriptions", createSubscription(deps))
+	api.PATCH("/bf/subscriptions/:id", updateSubscription(deps))
+	api.DELETE("/bf/subscriptions/:id", deleteSubscription(deps))
+	api.POST("/bf/subscriptions/:id/refresh", refreshSubscription(deps))
+	api.POST("/bf/subscriptions/:id/save", saveSubscription(deps))
+	api.GET("/bf/subscriptions/:id/playlist.m3u", serveSubscriptionPlaylist(deps))
 }
 
 func listSubscriptions(deps Deps) gin.HandlerFunc {

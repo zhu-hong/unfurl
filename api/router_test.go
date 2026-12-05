@@ -105,7 +105,7 @@ func TestRouterAPIUnknownPathReturnsJSON404(t *testing.T) {
 
 func TestRouterMethodNotAllowedReturnsJSON405(t *testing.T) {
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/fengbao/analyze", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/bf/adblock/analyze", nil)
 
 	NewRouter(http.NotFoundHandler(), Deps{}).ServeHTTP(rec, req)
 
@@ -124,7 +124,7 @@ func TestRouterMethodNotAllowedReturnsJSON405(t *testing.T) {
 // turns them into 405 and the cross-origin JSON POST never leaves the browser.
 func TestRouterOptionsPreflightIs204(t *testing.T) {
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodOptions, "/api/fengbao/open", nil)
+	req := httptest.NewRequest(http.MethodOptions, "/api/bf/adblock/open", nil)
 	req.Header.Set("Origin", "wails://wails")
 	req.Header.Set("Access-Control-Request-Method", http.MethodPost)
 
@@ -144,7 +144,7 @@ func TestRouterOptionsPreflightAllowsWriteMethods(t *testing.T) {
 	for _, method := range []string{http.MethodPost, http.MethodPatch, http.MethodDelete} {
 		t.Run(method, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodOptions, "/api/fengbao/subscriptions/probe", nil)
+			req := httptest.NewRequest(http.MethodOptions, "/api/bf/subscriptions/probe", nil)
 			req.Header.Set("Origin", "wails://wails")
 			req.Header.Set("Access-Control-Request-Method", method)
 

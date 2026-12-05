@@ -269,7 +269,7 @@ func (s *Service) renderM3U(sub Subscription) string {
 }
 
 func (s *Service) playURL(episodeURL string) string {
-	return s.baseURL + "/api/fengbao/playlist?url=" + url.QueryEscape(episodeURL)
+	return s.baseURL + "/api/bf/adblock/playlist?url=" + url.QueryEscape(episodeURL)
 }
 
 func validatePageURL(rawURL string) error {

@@ -7,13 +7,13 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"local/unfurl/internal/domain/hls"
-	"local/unfurl/internal/usecase/fengbao"
+	"local/unfurl/internal/usecase/adblock"
 	"local/unfurl/internal/usecase/subscription"
 )
 
 // Deps are the usecases the HTTP routes call. The composition root fills them.
 type Deps struct {
-	Fengbao       *fengbao.Service
+	AdBlock       *adblock.Service
 	Subscriptions *subscription.Service
 }
 
@@ -35,21 +35,21 @@ type analyseResponse struct {
 	Stats   statsDTO `json:"stats"`
 }
 
-// registerFengbaoRoutes mounts the ad-filter API. The player-facing playlist route
+// registerAdBlockRoutes mounts the ad-filter API. The player-facing playlist route
 // takes the source address as a query parameter, so no session has to be kept
 // between analysing a playlist and playing it. CORS is mounted on the engine in
 // NewRouter, not here.
-func registerFengbaoRoutes(engine *gin.Engine, deps Deps) {
+func registerAdBlockRoutes(engine *gin.Engine, deps Deps) {
 	api := engine.Group("/api")
-	api.GET("/fengbao/analyze", analysePlaylist(deps))
-	api.GET("/fengbao/playlist", servePlaylist(deps))
-	api.POST("/fengbao/open", openInPlayer(deps))
+	api.GET("/bf/adblock/analyze", analysePlaylist(deps))
+	api.GET("/bf/adblock/playlist", servePlaylist(deps))
+	api.POST("/bf/adblock/open", openInPlayer(deps))
 }
 
 // analysePlaylist reports what filtering would remove and the URL to play.
 func analysePlaylist(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		result, err := deps.Fengbao.Analyse(c.Request.Context(), c.Query("url"))
+		result, err := deps.AdBlock.Analyse(c.Request.Context(), c.Query("url"))
 		if err != nil {
 			abortWithUsecaseError(c, err)
 			return
@@ -64,7 +64,7 @@ func analysePlaylist(deps Deps) gin.HandlerFunc {
 // servePlaylist answers the URL handed to the player: the filtered playlist.
 func servePlaylist(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		body, err := deps.Fengbao.Playlist(c.Request.Context(), c.Query("url"))
+		body, err := deps.AdBlock.Playlist(c.Request.Context(), c.Query("url"))
 		if err != nil {
 			abortWithUsecaseError(c, err)
 			return
@@ -81,10 +81,10 @@ func openInPlayer(deps Deps) gin.HandlerFunc {
 			return
 		}
 		if request.URL == "" {
-			abortWithError(c, http.StatusBadRequest, CodeFengbaoBadURL, "request body must be {\"url\": \"http(s)://...\"}")
+			abortWithError(c, http.StatusBadRequest, CodeAdBlockBadURL, "request body must be {\"url\": \"http(s)://...\"}")
 			return
 		}
-		if err := deps.Fengbao.Open(request.URL); err != nil {
+		if err := deps.AdBlock.Open(request.URL); err != nil {
 			abortWithUsecaseError(c, err)
 			return
 		}
@@ -111,16 +111,16 @@ func newStatsDTO(report hls.Report) statsDTO {
 // the frontend can branch on it, without leaking internals for unknown errors.
 func abortWithUsecaseError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, fengbao.ErrBadURL):
-		abortWithError(c, http.StatusBadRequest, CodeFengbaoBadURL, err.Error())
-	case errors.Is(err, fengbao.ErrUpstream):
-		abortWithError(c, http.StatusBadGateway, CodeFengbaoUpstreamError, err.Error())
-	case errors.Is(err, fengbao.ErrInvalidPlaylist):
-		abortWithError(c, http.StatusUnprocessableEntity, CodeFengbaoInvalidPlaylist, err.Error())
-	case errors.Is(err, fengbao.ErrUnsupported):
-		abortWithError(c, http.StatusUnprocessableEntity, CodeFengbaoUnsupported, err.Error())
-	case errors.Is(err, fengbao.ErrPlayerUnavailable):
-		abortWithError(c, http.StatusNotImplemented, CodeFengbaoPlayerUnavailable, err.Error())
+	case errors.Is(err, adblock.ErrBadURL):
+		abortWithError(c, http.StatusBadRequest, CodeAdBlockBadURL, err.Error())
+	case errors.Is(err, adblock.ErrUpstream):
+		abortWithError(c, http.StatusBadGateway, CodeAdBlockUpstreamError, err.Error())
+	case errors.Is(err, adblock.ErrInvalidPlaylist):
+		abortWithError(c, http.StatusUnprocessableEntity, CodeAdBlockInvalidPlaylist, err.Error())
+	case errors.Is(err, adblock.ErrUnsupported):
+		abortWithError(c, http.StatusUnprocessableEntity, CodeAdBlockUnsupported, err.Error())
+	case errors.Is(err, adblock.ErrPlayerUnavailable):
+		abortWithError(c, http.StatusNotImplemented, CodeAdBlockPlayerUnavailable, err.Error())
 	default:
 		abortWithError(c, http.StatusInternalServerError, CodeInternal, "unexpected error")
 	}

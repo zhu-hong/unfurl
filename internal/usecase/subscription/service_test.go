@@ -347,9 +347,9 @@ func TestExportPlainList(t *testing.T) {
 	}
 	want := "#EXTM3U\n" +
 		"#EXTINF:-1,第一集\n" +
-		"http://127.0.0.1:12138/api/fengbao/playlist?url=https%3A%2F%2Fexample.com%2F1.m3u8\n" +
+		"http://127.0.0.1:12138/api/bf/adblock/playlist?url=https%3A%2F%2Fexample.com%2F1.m3u8\n" +
 		"#EXTINF:-1,第二集\n" +
-		"http://127.0.0.1:12138/api/fengbao/playlist?url=https%3A%2F%2Fexample.com%2F2.m3u8\n"
+		"http://127.0.0.1:12138/api/bf/adblock/playlist?url=https%3A%2F%2Fexample.com%2F2.m3u8\n"
 	if string(content) != want {
 		t.Fatalf("content = %q, want %q", content, want)
 	}

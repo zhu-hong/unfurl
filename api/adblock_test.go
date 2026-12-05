@@ -11,7 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"local/unfurl/internal/repo/remotehttp"
-	"local/unfurl/internal/usecase/fengbao"
+	"local/unfurl/internal/usecase/adblock"
 )
 
 type stubLauncher struct{ err error }
@@ -20,13 +20,13 @@ func (s *stubLauncher) Open(string) error { return s.err }
 
 const adPlaylist = "#EXTM3U\n#EXTINF:2,\n0000000.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:3,\n/video/adjump/time/1.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2,\n0000001.ts\n#EXT-X-ENDLIST\n"
 
-func newTestService(source fengbao.PlaylistSource, launcher fengbao.Launcher) *fengbao.Service {
-	return fengbao.New(source, launcher, "http://127.0.0.1:12138")
+func newTestService(source adblock.PlaylistSource, launcher adblock.Launcher) *adblock.Service {
+	return adblock.New(source, launcher, "http://127.0.0.1:12138")
 }
 
-func newTestEngine(upstream *httptest.Server, launcher fengbao.Launcher) *gin.Engine {
+func newTestEngine(upstream *httptest.Server, launcher adblock.Launcher) *gin.Engine {
 	return NewRouter(http.NotFoundHandler(), Deps{
-		Fengbao:       newTestService(remotehttp.New(upstream.Client()), launcher),
+		AdBlock:       newTestService(remotehttp.New(upstream.Client()), launcher),
 		Subscriptions: newTestSubscriptionService(),
 	})
 }
@@ -42,7 +42,7 @@ func newPlaylistServer(body string, status int) *httptest.Server {
 func analyse(t *testing.T, engine *gin.Engine, source string) (int, analyseResponse, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/fengbao/analyze?url="+url.QueryEscape(source), nil))
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/bf/adblock/analyze?url="+url.QueryEscape(source), nil))
 
 	var body analyseResponse
 	if rec.Code == http.StatusOK {
@@ -62,7 +62,7 @@ func TestAnalyseEndpoint(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", status, raw)
 	}
-	want := "http://127.0.0.1:12138/api/fengbao/playlist?url=" + url.QueryEscape(upstream.URL+"/index.m3u8")
+	want := "http://127.0.0.1:12138/api/bf/adblock/playlist?url=" + url.QueryEscape(upstream.URL+"/index.m3u8")
 	if body.PlayURL != want {
 		t.Fatalf("playUrl = %q, want %q", body.PlayURL, want)
 	}
@@ -111,7 +111,7 @@ func TestCORSPreflight(t *testing.T) {
 	engine := NewRouter(http.NotFoundHandler(), Deps{})
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodOptions, "/api/fengbao/analyze", nil)
+	req := httptest.NewRequest(http.MethodOptions, "/api/bf/adblock/analyze", nil)
 	req.Header.Set("Origin", "wails://wails")
 	req.Header.Set("Access-Control-Request-Method", http.MethodGet)
 	engine.ServeHTTP(rec, req)
@@ -130,18 +130,18 @@ func TestCORSPreflight(t *testing.T) {
 func TestOpenEndpointMapsPlayerUnavailable(t *testing.T) {
 	upstream := newPlaylistServer("", http.StatusOK)
 	defer upstream.Close()
-	engine := newTestEngine(upstream, &stubLauncher{err: fengbao.ErrPlayerUnavailable})
+	engine := newTestEngine(upstream, &stubLauncher{err: adblock.ErrPlayerUnavailable})
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/fengbao/open", strings.NewReader(`{"url":"http://127.0.0.1:12138/api/fengbao/playlist?url=x"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/bf/adblock/open", strings.NewReader(`{"url":"http://127.0.0.1:12138/api/bf/adblock/playlist?url=x"}`))
 	req.Header.Set("Content-Type", "application/json")
 	engine.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	if got := decodeError(t, rec).Code; got != CodeFengbaoPlayerUnavailable {
-		t.Fatalf("code = %q, want %q (body %s)", got, CodeFengbaoPlayerUnavailable, rec.Body.String())
+	if got := decodeError(t, rec).Code; got != CodeAdBlockPlayerUnavailable {
+		t.Fatalf("code = %q, want %q (body %s)", got, CodeAdBlockPlayerUnavailable, rec.Body.String())
 	}
 }
 
@@ -158,27 +158,27 @@ func TestAnalyseMapsPlaylistErrors(t *testing.T) {
 			upstream: http.StatusOK,
 			body:     "<html>403 Forbidden</html>",
 			want:     http.StatusUnprocessableEntity,
-			code:     CodeFengbaoInvalidPlaylist,
+			code:     CodeAdBlockInvalidPlaylist,
 		},
 		{
 			name:     "live stream",
 			upstream: http.StatusOK,
 			body:     "#EXTM3U\n#EXTINF:2,\n0000000.ts\n",
 			want:     http.StatusUnprocessableEntity,
-			code:     CodeFengbaoUnsupported,
+			code:     CodeAdBlockUnsupported,
 		},
 		{
 			name:     "separate audio rendition",
 			upstream: http.StatusOK,
 			body:     "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",NAME=\"zh\",URI=\"audio/zh.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=800000,AUDIO=\"aac\"\nv/index.m3u8\n",
 			want:     http.StatusUnprocessableEntity,
-			code:     CodeFengbaoUnsupported,
+			code:     CodeAdBlockUnsupported,
 		},
 		{
 			name:     "upstream status",
 			upstream: http.StatusNotFound,
 			want:     http.StatusBadGateway,
-			code:     CodeFengbaoUpstreamError,
+			code:     CodeAdBlockUpstreamError,
 		},
 	}
 	for _, tc := range cases {
@@ -188,7 +188,7 @@ func TestAnalyseMapsPlaylistErrors(t *testing.T) {
 
 			engine := newTestEngine(upstream, &stubLauncher{})
 			rec := httptest.NewRecorder()
-			engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/fengbao/analyze?url="+url.QueryEscape(upstream.URL+"/index.m3u8"), nil))
+			engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/bf/adblock/analyze?url="+url.QueryEscape(upstream.URL+"/index.m3u8"), nil))
 
 			if rec.Code != tc.want {
 				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.want, rec.Body.String())

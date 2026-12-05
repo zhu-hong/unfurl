@@ -6,7 +6,7 @@ package player
 import (
 	"fmt"
 
-	"local/unfurl/internal/usecase/fengbao"
+	"local/unfurl/internal/usecase/adblock"
 )
 
 // Launcher is a placeholder on platforms without IINA.
@@ -19,5 +19,5 @@ func New() *Launcher {
 
 // Open always reports that no player is available.
 func (*Launcher) Open(string) error {
-	return fmt.Errorf("%w: IINA is only available on macOS", fengbao.ErrPlayerUnavailable)
+	return fmt.Errorf("%w: IINA is only available on macOS", adblock.ErrPlayerUnavailable)
 }

@@ -16,20 +16,20 @@ export type Tool = {
 
 export const tools: Tool[] = [
 	{
-		id: 'fengbao',
+		id: 'bf-adblock',
 		name: '暴风资源去广告',
 		description: '移除暴风资源点播流里插播的广告分片，交给 IINA 播放',
 		group: 'IPTV',
 		icon: Scissors,
-		component: lazy(() => import('./fengbao')),
+		component: lazy(() => import('./bf-adblock')),
 	},
 	{
-		id: 'fengbao-subscriptions',
+		id: 'bf-subscriptions',
 		name: '暴风资源订阅',
 		description: '订阅暴风资源详情页，更新集数并下载去广告的 m3u',
 		group: 'IPTV',
 		icon: ListVideo,
-		component: lazy(() => import('./fengbao-subscriptions')),
+		component: lazy(() => import('./bf-subscriptions')),
 	},
 ]
 

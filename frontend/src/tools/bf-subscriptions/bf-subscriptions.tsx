@@ -145,9 +145,9 @@ function SubscriptionRow({
 	)
 }
 
-export function FengbaoSubscriptions() {
+export function BfSubscriptions() {
 	const { data, error, isLoading, mutate } = useSWR<Subscription[]>(
-		'/api/fengbao/subscriptions',
+		'/api/bf/subscriptions',
 		() => listSubscriptions(),
 	)
 	const [url, setUrl] = useState('')

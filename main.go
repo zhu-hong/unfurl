@@ -18,7 +18,7 @@ import (
 	"local/unfurl/internal/repo/remotehttp"
 	"local/unfurl/internal/repo/subscriptions"
 	"local/unfurl/internal/server"
-	"local/unfurl/internal/usecase/fengbao"
+	"local/unfurl/internal/usecase/adblock"
 	"local/unfurl/internal/usecase/subscription"
 )
 
@@ -119,7 +119,7 @@ func main() {
 
 	// The ad filter: fetch a playlist, drop its ad segments, serve the result
 	// from memory on every request. Nothing is stored between requests.
-	fengbaoService := fengbao.New(remoteHTTP, player.New(), httpBaseURL)
+	adblockService := adblock.New(remoteHTTP, player.New(), httpBaseURL)
 
 	// 订阅把详情页解析结果存在本机 JSON 文件里；下载由 HTTP 端点直接吐文件。
 	subscriptionService := subscription.New(
@@ -132,7 +132,7 @@ func main() {
 	// Start the HTTP service before the UI runs. Binding happens here rather
 	// than in a goroutine so a port conflict fails fast.
 	httpServer := server.New(httpAddr, api.NewRouter(assetHandler, api.Deps{
-		Fengbao:       fengbaoService,
+		AdBlock:       adblockService,
 		Subscriptions: subscriptionService,
 	}))
 	if err := httpServer.Start(); err != nil {

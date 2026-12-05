@@ -18,7 +18,7 @@ export type AnalyseResult = {
 // 所以不需要在服务端保留会话。失败由页面就地展示，不弹 toast。
 export function analyse(url: string): Promise<AnalyseResult> {
 	return request<AnalyseResult>(
-		`/api/fengbao/analyze?url=${encodeURIComponent(url)}`,
+		`/api/bf/adblock/analyze?url=${encodeURIComponent(url)}`,
 		undefined,
 		{ silent: true },
 	)
@@ -26,7 +26,7 @@ export function analyse(url: string): Promise<AnalyseResult> {
 
 // openInIINA 没有可就地展示错误的位置，失败仍交给 request 弹 toast。
 export function openInIINA(url: string): Promise<void> {
-	return request<void>('/api/fengbao/open', {
+	return request<void>('/api/bf/adblock/open', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ url }),
