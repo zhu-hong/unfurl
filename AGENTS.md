@@ -55,6 +55,15 @@ wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CG
 - toast 一律 top-center，位置和动画只在 `frontend/src/components/ui/toast.tsx` 里改，页面里不要另调。
 - 页面状态来自接口的用 SWR 封装：挂载或随参数变化拉取的数据走 `useSWR`，fetcher 由 `frontend/src/providers/swr-provider.tsx` 统一配置；用户动作触发的请求走 `request<T>` 加局部 loading，两者不要混用。
 
+## 文案
+
+自用工具，界面不写介绍性文字。
+
+- 不写应用名标题、工具描述、副标题、功能介绍、使用步骤。名称和图标已经说明是什么。
+- 只在必要处写字：按钮和字段名、状态、错误、空态、不可逆操作的确认说明。
+- 错误和确认说明只写发生了什么、影响范围、下一步；不写问候、致谢、祝愿和「希望能帮到你」。
+- 新增页面默认不放说明段落；确实需要解释时，先说明理由再确认。
+
 ## 样式
 
 - 颜色、阴影、字体只从 `frontend/src/index.css` 的 CSS 变量来。业务组件用语义类（`bg-background`、`text-muted-foreground`、`border-border`、`bg-primary`），不写 `#hex`、`rgb()`、`bg-blue-500`。`ui/` 下的 shadcn 原语保持上游写法，不为了 token 化去改。
