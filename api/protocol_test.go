@@ -11,11 +11,16 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+
+	"local/unfurl/internal/usecase/fengbao"
 )
 
 // decodeError requires a protocol-shaped error body and returns it.
 func decodeError(t *testing.T, rec *httptest.ResponseRecorder) errorBody {
 	t.Helper()
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+		t.Fatalf("content-type = %q, want JSON", ct)
+	}
 	var body errorResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("body is not an error envelope: %v (%s)", err, rec.Body.String())
@@ -216,5 +221,107 @@ func TestAPIEndpointProtocolCoverage(t *testing.T) {
 				t.Fatal("error envelope has an empty code")
 			}
 		})
+	}
+}
+
+// A panicking handler must still answer with the protocol envelope: gin's
+// default recovery writes an empty 500 body, which the frontend can only
+// report as a generic protocol error.
+func TestRecoveryReturnsInternalEnvelope(t *testing.T) {
+	engine := gin.New()
+	engine.Use(recoveryMiddleware(io.Discard))
+	engine.GET("/boom", func(*gin.Context) { panic("boom") })
+
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/boom", nil))
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+	if got := decodeError(t, rec).Code; got != CodeInternal {
+		t.Fatalf("code = %q, want %q", got, CodeInternal)
+	}
+}
+
+// protocolCodes lists every server-side code the protocol defines. A constant
+// nobody can trigger is a contract without an implementation.
+var protocolCodes = []string{
+	CodeNotFound,
+	CodeMethodNotAllowed,
+	CodeBadRequest,
+	CodeFengbaoBadURL,
+	CodeFengbaoInvalidPlaylist,
+	CodeFengbaoUnsupported,
+	CodeFengbaoPlayerUnavailable,
+	CodeFengbaoUpstreamError,
+	CodeInternal,
+}
+
+func TestEveryProtocolCodeIsProduced(t *testing.T) {
+	ok := newPlaylistServer(adPlaylist, http.StatusOK)
+	defer ok.Close()
+	notFound := newPlaylistServer("", http.StatusNotFound)
+	defer notFound.Close()
+	html := newPlaylistServer("<html>403 Forbidden</html>", http.StatusOK)
+	defer html.Close()
+	live := newPlaylistServer("#EXTM3U\n#EXTINF:2,\n0000000.ts\n", http.StatusOK)
+	defer live.Close()
+
+	okEngine := newTestEngine(ok, &stubLauncher{})
+	notFoundEngine := newTestEngine(notFound, &stubLauncher{})
+	htmlEngine := newTestEngine(html, &stubLauncher{})
+	liveEngine := newTestEngine(live, &stubLauncher{})
+	unavailableEngine := newTestEngine(ok, &stubLauncher{err: fengbao.ErrPlayerUnavailable})
+
+	analyze := func(source string) *http.Request {
+		return httptest.NewRequest(http.MethodGet,
+			"/api/fengbao/analyze?url="+url.QueryEscape(source+"/index.m3u8"), nil)
+	}
+	openBody := `{"url":"` + ok.URL + `/index.m3u8"}`
+
+	triggers := []struct {
+		code   string
+		engine *gin.Engine
+		req    *http.Request
+	}{
+		{CodeNotFound, okEngine, httptest.NewRequest(http.MethodGet, "/api/does-not-exist", nil)},
+		{CodeMethodNotAllowed, okEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/analyze", nil)},
+		{CodeBadRequest, okEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/open", strings.NewReader("nope"))},
+		{CodeFengbaoBadURL, okEngine, httptest.NewRequest(http.MethodGet, "/api/fengbao/analyze", nil)},
+		{CodeFengbaoInvalidPlaylist, htmlEngine, analyze(html.URL)},
+		{CodeFengbaoUnsupported, liveEngine, analyze(live.URL)},
+		{CodeFengbaoUpstreamError, notFoundEngine, analyze(notFound.URL)},
+		{CodeFengbaoPlayerUnavailable, unavailableEngine, httptest.NewRequest(http.MethodPost, "/api/fengbao/open", strings.NewReader(openBody))},
+	}
+
+	produced := map[string]bool{}
+	for _, tc := range triggers {
+		rec := httptest.NewRecorder()
+		if tc.req.Body != nil {
+			tc.req.Header.Set("Content-Type", "application/json")
+		}
+		tc.engine.ServeHTTP(rec, tc.req)
+		got := decodeError(t, rec).Code
+		if got != tc.code {
+			t.Errorf("trigger for %q produced %q", tc.code, got)
+		}
+		produced[got] = true
+	}
+
+	// CodeInternal has no route: it comes from a panicking handler.
+	panicEngine := gin.New()
+	panicEngine.Use(recoveryMiddleware(io.Discard))
+	panicEngine.GET("/boom", func(*gin.Context) { panic("boom") })
+	panicRec := httptest.NewRecorder()
+	panicEngine.ServeHTTP(panicRec, httptest.NewRequest(http.MethodGet, "/boom", nil))
+	if got := decodeError(t, panicRec).Code; got != CodeInternal {
+		t.Errorf("panic produced %q, want %q", got, CodeInternal)
+	}
+	produced[CodeInternal] = true
+
+	for _, code := range protocolCodes {
+		if !produced[code] {
+			t.Errorf("code %q has no trigger in this test", code)
+		}
 	}
 }

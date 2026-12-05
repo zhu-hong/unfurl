@@ -1,6 +1,8 @@
 package api
 
 import (
+	"io"
+	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -37,4 +39,13 @@ func abortWithError(c *gin.Context, status int, code, message string) {
 // isAPIPath reports a path the API owns, including the bare /api prefix.
 func isAPIPath(path string) bool {
 	return path == "/api" || strings.HasPrefix(path, "/api/")
+}
+
+// recoveryMiddleware answers a panicking handler with the protocol's 500
+// envelope. Gin's default recovery writes an empty body, so the caller would
+// lose the code exactly when it needs one.
+func recoveryMiddleware(out io.Writer) gin.HandlerFunc {
+	return gin.CustomRecoveryWithWriter(out, func(c *gin.Context, _ any) {
+		abortWithError(c, http.StatusInternalServerError, CodeInternal, "unexpected error")
+	})
 }

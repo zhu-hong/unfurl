@@ -20,7 +20,8 @@ func NewRouter(web http.Handler, deps Deps) *gin.Engine {
 	engine := gin.New()
 	// CORS runs before routing so preflights are answered here, not by the
 	// method-mismatch branch below (which would return 405 and fail the browser).
-	engine.Use(gin.Recovery(), corsMiddleware())
+	// Recovery writes the protocol envelope instead of gin's empty 500 body.
+	engine.Use(recoveryMiddleware(gin.DefaultErrorWriter), corsMiddleware())
 	// Enabled so a wrong method gets 405 instead of 404; NoRoute handles the rest.
 	engine.HandleMethodNotAllowed = true
 	engine.NoMethod(func(c *gin.Context) {
