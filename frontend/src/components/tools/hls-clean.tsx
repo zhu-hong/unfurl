@@ -1,0 +1,166 @@
+import { Copy, Loader2, Play } from 'lucide-react'
+import { useState } from 'react'
+import { toast } from 'sonner'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { createSession, openInIINA, type SessionResult } from '@/lib/hls-api'
+
+const isMac =
+	typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac')
+
+function formatDuration(seconds: number): string {
+	const total = Math.max(0, Math.round(seconds))
+	const minutes = Math.floor(total / 60)
+	return `${minutes}:${String(total % 60).padStart(2, '0')}`
+}
+
+export function HLSClean() {
+	const [url, setUrl] = useState('')
+	const [loading, setLoading] = useState(false)
+	const [result, setResult] = useState<SessionResult | null>(null)
+	const [error, setError] = useState<string | null>(null)
+
+	const analyse = async () => {
+		const trimmed = url.trim()
+		if (!trimmed || loading) return
+
+		setLoading(true)
+		setError(null)
+		try {
+			const session = await createSession(trimmed)
+			setResult(session)
+			if (session.stats.dropped > 0) {
+				toast.success(`已移除 ${session.stats.dropped} 段广告`)
+			} else {
+				toast.info('没有发现可移除的广告分片')
+			}
+		} catch (cause) {
+			const message = cause instanceof Error ? cause.message : '解析失败'
+			setResult(null)
+			setError(message)
+			toast.error(message)
+		} finally {
+			setLoading(false)
+		}
+	}
+
+	const copyPlayURL = async () => {
+		if (!result) return
+		try {
+			await navigator.clipboard.writeText(result.playUrl)
+			toast.success('地址已复制')
+		} catch {
+			toast.error('复制失败，请手动选中地址')
+		}
+	}
+
+	const play = async () => {
+		if (!result) return
+		try {
+			await openInIINA(result.playUrl)
+		} catch (cause) {
+			toast.error(cause instanceof Error ? cause.message : '打开 IINA 失败')
+		}
+	}
+
+	const ruleMismatch = result?.stats.warnings.includes('rule_mismatch') ?? false
+
+	return (
+		<div className="flex flex-col gap-4">
+			<form
+				className="flex gap-2"
+				onSubmit={(event) => {
+					event.preventDefault()
+					void analyse()
+				}}
+			>
+				<Input
+					value={url}
+					onChange={(event) => setUrl(event.target.value)}
+					placeholder="https://…/index.m3u8"
+					disabled={loading}
+					spellCheck={false}
+					aria-label="m3u8 地址"
+				/>
+				<Button type="submit" disabled={loading || url.trim() === ''}>
+					{loading ? (
+						<>
+							<Loader2 className="animate-spin" />
+							解析中
+						</>
+					) : (
+						'解析'
+					)}
+				</Button>
+			</form>
+
+			{error ? (
+				<p className="text-sm text-destructive" role="alert">
+					{error}
+				</p>
+			) : null}
+
+			{result ? (
+				<Card>
+					<CardHeader className="flex-row items-center justify-between gap-3">
+						<CardTitle className="text-sm font-medium">
+							共 {result.stats.kept} 段 ·{' '}
+							{formatDuration(result.stats.keptDuration)}
+						</CardTitle>
+						<Badge variant={result.stats.dropped > 0 ? 'default' : 'secondary'}>
+							{result.stats.dropped > 0
+								? `移除 ${result.stats.dropped} 段 · ${formatDuration(
+										result.stats.sourceDuration - result.stats.keptDuration,
+									)}`
+								: '未发现广告'}
+						</Badge>
+					</CardHeader>
+					<CardContent className="flex flex-col gap-3">
+						<div className="flex gap-2">
+							<Input
+								readOnly
+								value={result.playUrl}
+								className="font-mono text-xs"
+								aria-label="播放地址"
+								onFocus={(event) => event.currentTarget.select()}
+							/>
+							<Button
+								variant="outline"
+								size="icon"
+								onClick={() => void copyPlayURL()}
+								aria-label="复制播放地址"
+							>
+								<Copy />
+							</Button>
+						</div>
+						<div className="flex gap-2">
+							{isMac ? (
+								<Button onClick={() => void play()}>
+									<Play />用 IINA 播放
+								</Button>
+							) : (
+								<p className="text-xs text-muted-foreground">
+									复制地址后交给播放器打开。
+								</p>
+							)}
+							<Button
+								variant="outline"
+								onClick={() => void analyse()}
+								disabled={loading}
+							>
+								重新解析
+							</Button>
+						</div>
+						{ruleMismatch ? (
+							<p className="text-xs text-muted-foreground">
+								这段流的广告规则不匹配，为避免误删，没有移除任何分片。
+							</p>
+						) : null}
+					</CardContent>
+				</Card>
+			) : null}
+		</div>
+	)
+}

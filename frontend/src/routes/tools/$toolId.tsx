@@ -20,6 +20,7 @@ function ToolPage() {
 	}
 
 	const Icon = tool.icon
+	const ToolContent = tool.component
 
 	return (
 		<div className="mx-auto flex max-w-2xl flex-col gap-4 p-8">
@@ -32,9 +33,13 @@ function ToolPage() {
 					<p className="text-sm text-muted-foreground">{tool.description}</p>
 				</div>
 			</div>
-			<div className="rounded-xl border border-dashed border-border p-8 text-sm text-muted-foreground">
-				工具内容待实现
-			</div>
+			{ToolContent ? (
+				<ToolContent />
+			) : (
+				<div className="rounded-xl border border-dashed border-border p-8 text-sm text-muted-foreground">
+					工具内容待实现
+				</div>
+			)}
 		</div>
 	)
 }

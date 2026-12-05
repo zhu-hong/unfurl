@@ -1,4 +1,12 @@
-import { Braces, Clock, KeyRound, type LucideIcon } from 'lucide-react'
+import {
+	Braces,
+	Clock,
+	KeyRound,
+	type LucideIcon,
+	Scissors,
+} from 'lucide-react'
+import type { ComponentType } from 'react'
+import { HLSClean } from '@/components/tools/hls-clean'
 
 export type Tool = {
 	id: string
@@ -6,6 +14,8 @@ export type Tool = {
 	description: string
 	group: string
 	icon: LucideIcon
+	// Tools without a component still show the placeholder page.
+	component?: ComponentType
 }
 
 // Placeholder entries so the shell has something to render. Replace with real tools.
@@ -30,6 +40,14 @@ export const tools: Tool[] = [
 		description: 'Unix 时间戳与日期互转',
 		group: '系统',
 		icon: Clock,
+	},
+	{
+		id: 'hls-clean',
+		name: '视频去广告',
+		description: '过滤 m3u8 里的插播广告分片，交给 IINA 播放',
+		group: '媒体',
+		icon: Scissors,
+		component: HLSClean,
 	},
 ]
 

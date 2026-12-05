@@ -6,6 +6,7 @@ import { AppHeader } from '@/components/layout/app-header'
 import { AppSidebar } from '@/components/layout/app-sidebar'
 import { SettingsDialog } from '@/components/settings/settings-dialog'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
+import { Toaster } from '@/components/ui/sonner'
 
 const MIN_SIDEBAR_WIDTH = 220
 const MAX_SIDEBAR_WIDTH = 380
@@ -122,6 +123,7 @@ export function AppShell() {
 			</SidebarInset>
 			<CommandMenu open={commandOpen} onOpenChange={setCommandOpen} />
 			<SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+			<Toaster />
 		</SidebarProvider>
 	)
 }
