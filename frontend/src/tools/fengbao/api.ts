@@ -14,14 +14,17 @@ export type AnalyseResult = {
 	stats: Stats
 }
 
-// analyse asks the service to filter the playlist. The returned playUrl carries
-// the source address in its query, so no session has to be kept.
+// analyse 让服务端过滤播放列表。返回的 playUrl 把源地址带在查询参数里，
+// 所以不需要在服务端保留会话。失败由页面就地展示，不弹 toast。
 export function analyse(url: string): Promise<AnalyseResult> {
 	return request<AnalyseResult>(
 		`/api/fengbao/analyze?url=${encodeURIComponent(url)}`,
+		undefined,
+		{ silent: true },
 	)
 }
 
+// openInIINA 没有可就地展示错误的位置，失败仍交给 request 弹 toast。
 export function openInIINA(url: string): Promise<void> {
 	return request<void>('/api/fengbao/open', {
 		method: 'POST',

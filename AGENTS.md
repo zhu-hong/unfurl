@@ -43,6 +43,15 @@ wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CG
 - Dock 显示旧名是 LaunchServices 缓存：`lsregister -u <旧路径>`，必要时 `killall Dock`。
 - 项目级 skill 在 `.dsh/skills/shadcn`，只对本仓库生效；需要项目状态时手动跑 `shadcn info --json`。
 
+## 交互
+
+前端交互按这四条来，新页面和后续改动都照此执行：
+
+- 只有错误需要明显提示。成功、信息类不弹 toast，用界面本身反馈，比如结果区、图标状态、就地文案。
+- 所有等待都要有加载态：按钮转圈或禁用、骨架屏、占位，不能出现点了没反应或看起来卡住的状态。
+- toast 一律 top-center，位置和动画只在 `frontend/src/components/ui/toast.tsx` 里改，页面里不要另调。
+- 页面状态来自接口的用 SWR 封装：挂载或随参数变化拉取的数据走 `useSWR`，fetcher 由 `frontend/src/providers/swr-provider.tsx` 统一配置；用户动作触发的请求走 `request<T>` 加局部 loading，两者不要混用。
+
 ## 本机 HTTP 响应协议
 
 `/api/**` 的响应遵守 [响应协议](docs/superpowers/specs/2026-12-05-api-response-protocol-design.md)：
@@ -52,7 +61,7 @@ wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CG
 - 例外：Content-Type 非 JSON 的端点（目前只有 `/api/fengbao/playlist`）成功时不套信封，出错时仍返回 JSON 错误信封。
 - 新增或修改 `/api` 路由，必须同步登记到 `api/protocol_test.go` 的 `apiEndpoints`，并跑 `go test ./api`。
 - 前端不直接 fetch，一律走 `frontend/src/lib/http.ts` 的 `request<T>`。
-- 请求失败由 `request<T>` 统一弹 error toast 并抛出 `ApiError`；调用方不要再弹提示，只 `await` 成功值。
+- 请求失败默认由 `request<T>` 弹 error toast 并抛出 `ApiError`；调用方要就地展示错误时，给 `request<T>` 传第三个参数 `{ silent: true }`，不要两处同时提示。其余调用方只 `await` 成功值。
 
 ## 更新
 

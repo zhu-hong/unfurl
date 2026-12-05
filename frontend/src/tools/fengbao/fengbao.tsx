@@ -1,6 +1,7 @@
 import { Clipboard } from '@wailsio/runtime'
-import { Copy, Loader2, Play } from 'lucide-react'
-import { useState } from 'react'
+import { cn } from 'cn'
+import { Check, Copy, Loader2, Play } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -17,7 +18,7 @@ function formatDuration(seconds: number): string {
 	return `${minutes}:${String(total % 60).padStart(2, '0')}`
 }
 
-// Removed time is short and its decimals matter, so it does not use m:ss.
+// 移除时长通常很短，小数有意义，所以不用 m:ss 格式。
 function formatSeconds(seconds: number): string {
 	return `${Math.max(0, seconds).toFixed(1)}s`
 }
@@ -27,6 +28,27 @@ export function FengbaoAdFilter() {
 	const [loading, setLoading] = useState(false)
 	const [result, setResult] = useState<AnalyseResult | null>(null)
 	const [error, setError] = useState<string | null>(null)
+	const [copying, setCopying] = useState(false)
+	const [copied, setCopied] = useState(false)
+	const [playing, setPlaying] = useState(false)
+	const copiedTimer = useRef<number | null>(null)
+
+	useEffect(() => {
+		return () => {
+			if (copiedTimer.current !== null) {
+				window.clearTimeout(copiedTimer.current)
+			}
+		}
+	}, [])
+
+	// 复制成功的反馈放在按钮图标上，不用 toast。
+	const markCopied = () => {
+		setCopied(true)
+		if (copiedTimer.current !== null) {
+			window.clearTimeout(copiedTimer.current)
+		}
+		copiedTimer.current = window.setTimeout(() => setCopied(false), 1500)
+	}
 
 	const analyse = async () => {
 		const trimmed = url.trim()
@@ -37,17 +59,8 @@ export function FengbaoAdFilter() {
 		try {
 			const analysed = await analyseSource(trimmed)
 			setResult(analysed)
-			if (analysed.stats.dropped > 0) {
-				toast.add({
-					type: 'success',
-					title: `已移除 ${analysed.stats.dropped} 段广告`,
-				})
-			} else {
-				toast.add({ type: 'info', title: '没有发现可移除的广告分片' })
-			}
 		} catch (cause) {
-			// The request interceptor already showed the error toast; keep the
-			// page's own state so the result area still explains what happened.
+			// analyse 请求是 silent 的，错误只在页面里就地展示，不再弹 toast。
 			setResult(null)
 			setError(cause instanceof Error ? cause.message : '解析失败')
 		} finally {
@@ -56,32 +69,36 @@ export function FengbaoAdFilter() {
 	}
 
 	const copyPlayURL = async () => {
-		if (!result) return
-		// The packaged window runs on wails://, where the browser clipboard API
-		// is unavailable. The runtime clipboard works in both the window and a
-		// browser tab, so try it first and keep the browser API as a fallback.
+		if (!result || copying) return
+		setCopying(true)
 		try {
-			await Clipboard.SetText(result.playUrl)
-			toast.add({ type: 'success', title: '地址已复制' })
-			return
-		} catch {
-			// No Wails bridge; fall through to the browser clipboard.
-		}
-
-		try {
-			await navigator.clipboard.writeText(result.playUrl)
-			toast.add({ type: 'success', title: '地址已复制' })
-		} catch {
-			toast.add({ type: 'error', title: '复制失败，请手动选中地址' })
+			// 打包后的窗口跑在 wails:// 上，浏览器剪贴板不可用。先走运行时，
+			// 再用浏览器 API 兜底，窗口和普通浏览器标签页都能用。
+			try {
+				await Clipboard.SetText(result.playUrl)
+			} catch {
+				try {
+					await navigator.clipboard.writeText(result.playUrl)
+				} catch {
+					toast.add({ type: 'error', title: '复制失败，请手动选中地址' })
+					return
+				}
+			}
+			markCopied()
+		} finally {
+			setCopying(false)
 		}
 	}
 
 	const play = async () => {
-		if (!result) return
+		if (!result || playing) return
+		setPlaying(true)
 		try {
 			await openInIINA(result.playUrl)
 		} catch {
-			// The request interceptor already showed the error toast.
+			// openInIINA 失败由 request 统一弹 toast。
+		} finally {
+			setPlaying(false)
 		}
 	}
 
@@ -123,7 +140,13 @@ export function FengbaoAdFilter() {
 			) : null}
 
 			{result ? (
-				<Card>
+				<Card
+					className={cn(
+						'transition-opacity duration-200',
+						loading && 'opacity-60',
+					)}
+					aria-busy={loading}
+				>
 					<CardHeader className="flex-row items-center justify-between gap-3">
 						<CardTitle className="text-sm font-medium">
 							共 {result.stats.segments} 段 ·{' '}
@@ -150,15 +173,26 @@ export function FengbaoAdFilter() {
 								variant="outline"
 								size="icon"
 								onClick={() => void copyPlayURL()}
-								aria-label="复制播放地址"
+								disabled={loading || copying}
+								aria-label={copied ? '已复制' : '复制播放地址'}
 							>
-								<Copy />
+								{copying ? (
+									<Loader2 className="animate-spin" />
+								) : copied ? (
+									<Check />
+								) : (
+									<Copy />
+								)}
 							</Button>
 						</div>
 						<div className="flex gap-2">
 							{isMac ? (
-								<Button onClick={() => void play()}>
-									<Play />用 IINA 播放
+								<Button
+									onClick={() => void play()}
+									disabled={loading || playing}
+								>
+									{playing ? <Loader2 className="animate-spin" /> : <Play />}
+									{playing ? '正在打开' : '用 IINA 播放'}
 								</Button>
 							) : (
 								<p className="text-xs text-muted-foreground">
