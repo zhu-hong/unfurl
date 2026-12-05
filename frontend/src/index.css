@@ -24,6 +24,9 @@
 	--color-chart-3: var(--chart-3);
 	--color-chart-2: var(--chart-2);
 	--color-chart-1: var(--chart-1);
+	--color-logo-rib: var(--logo-rib);
+	--color-logo-stem: var(--logo-stem);
+	--color-logo-core: var(--logo-core);
 	--color-ring: var(--ring);
 	--color-input: var(--input);
 	--color-border: var(--border);
@@ -100,6 +103,10 @@
 	--sidebar-accent-foreground: oklch(0.3 0.03 70);
 	--sidebar-border: oklch(0.89 0.015 80);
 	--sidebar-ring: oklch(0.6 0.12 350);
+	/* 首页 logo：无底板，扇面跟 --foreground 走，线色按亮暗单独给 */
+	--logo-rib: oklch(0.68 0.09 65);
+	--logo-stem: oklch(0.86 0.06 75);
+	--logo-core: oklch(0.66 0.17 30);
 }
 
 .dark {
@@ -134,6 +141,9 @@
 	--sidebar-accent-foreground: oklch(0.94 0.02 85);
 	--sidebar-border: oklch(1 0 0 / 12%);
 	--sidebar-ring: oklch(0.78 0.1 350);
+	--logo-rib: oklch(0.58 0.09 55);
+	--logo-stem: oklch(0.42 0.08 50);
+	--logo-core: oklch(0.58 0.17 32);
 }
 
 @layer base {
