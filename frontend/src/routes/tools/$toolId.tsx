@@ -1,13 +1,30 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { Suspense } from 'react'
+import {
+	Activity,
+	Suspense,
+	type UIEvent,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from 'react'
 import { Button } from '@/components/ui/button'
-import { getTool } from '@/tools/registry'
+import { getTool, type Tool } from '@/tools/registry'
 
 export const Route = createFileRoute('/tools/$toolId')({ component: ToolPage })
 
+// 工具页做常驻切换：访问过的页面留在页面栈里，切走时由 Activity 藏起来而不是
+// 卸载。输入、解析结果和滚动位置都跟着 DOM 活着，只有 effect 会被暂停。
 function ToolPage() {
 	const { toolId } = Route.useParams()
+	const [visited, setVisited] = useState<string[]>(() =>
+		getTool(toolId) ? [toolId] : [],
+	)
 	const tool = getTool(toolId)
+
+	// 在渲染阶段补栈，避免新页面先空白一帧。
+	if (tool && !visited.includes(toolId)) {
+		setVisited([...visited, toolId])
+	}
 
 	if (!tool) {
 		return (
@@ -20,25 +37,74 @@ function ToolPage() {
 		)
 	}
 
+	return (
+		<>
+			{visited.map((id) => {
+				const item = getTool(id)
+				if (!item) {
+					return null
+				}
+				return (
+					<Activity key={id} mode={id === toolId ? 'visible' : 'hidden'}>
+						<ToolView tool={item} active={id === toolId} />
+					</Activity>
+				)
+			})}
+		</>
+	)
+}
+
+type ToolViewProps = {
+	tool: Tool
+	active: boolean
+}
+
+function ToolView({ tool, active }: ToolViewProps) {
 	const Icon = tool.icon
-	const ToolContent = tool.component
+	const Content = tool.component
+
+	const scrollerRef = useRef<HTMLDivElement>(null)
+	const savedScrollTop = useRef(0)
+
+	// Activity 用 display:none 藏页面，布局盒消失后滚动位置不一定还在，
+	// 回到页面时按记录补一次。
+	useLayoutEffect(() => {
+		if (!active) {
+			return
+		}
+		const scroller = scrollerRef.current
+		if (scroller) {
+			scroller.scrollTop = savedScrollTop.current
+		}
+	}, [active])
+
+	const onScroll = (event: UIEvent<HTMLDivElement>) => {
+		const scroller = event.currentTarget
+		// 藏起来时布局盒没了，offsetParent 为 null，这时读到的归零值不算数。
+		if (scroller.offsetParent === null) {
+			return
+		}
+		savedScrollTop.current = scroller.scrollTop
+	}
 
 	return (
-		<div className="mx-auto flex max-w-2xl flex-col gap-4 p-8">
-			<div className="flex items-center gap-3">
-				<div className="flex size-9 items-center justify-center rounded-lg bg-muted">
-					<Icon className="size-4" />
+		<div ref={scrollerRef} className="h-full overflow-auto" onScroll={onScroll}>
+			<div className="mx-auto flex max-w-2xl flex-col gap-4 p-8">
+				<div className="flex items-center gap-3">
+					<div className="flex size-9 items-center justify-center rounded-lg bg-muted">
+						<Icon className="size-4" />
+					</div>
+					<div>
+						<h1 className="text-lg font-semibold">{tool.name}</h1>
+						<p className="text-sm text-muted-foreground">{tool.description}</p>
+					</div>
 				</div>
-				<div>
-					<h1 className="text-lg font-semibold">{tool.name}</h1>
-					<p className="text-sm text-muted-foreground">{tool.description}</p>
-				</div>
+				<Suspense
+					fallback={<p className="text-sm text-muted-foreground">加载中…</p>}
+				>
+					<Content />
+				</Suspense>
 			</div>
-			<Suspense
-				fallback={<p className="text-sm text-muted-foreground">加载中…</p>}
-			>
-				<ToolContent />
-			</Suspense>
 		</div>
 	)
 }
