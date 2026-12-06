@@ -17,14 +17,14 @@ export const tools: Tool[] = [
 	{
 		id: 'bf-adblock',
 		name: '暴风资源去广告',
-		group: 'IPTV',
+		group: '暴风资源',
 		icon: Scissors,
 		component: lazy(() => import('./bf-adblock')),
 	},
 	{
 		id: 'bf-subscriptions',
 		name: '暴风资源订阅',
-		group: 'IPTV',
+		group: '暴风资源',
 		icon: ListVideo,
 		component: lazy(() => import('./bf-subscriptions')),
 	},
