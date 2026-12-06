@@ -52,7 +52,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
 						<div className="flex h-11 shrink-0 items-center border-b border-border px-4 text-xs font-medium text-muted-foreground">
 							设置
 						</div>
-						<TabsList className="mx-2 mt-2 w-fit max-w-[calc(100%-1rem)] shrink-0 overflow-x-auto">
+						<TabsList className="mx-2 mt-2 w-fit max-w-[calc(100%-1rem)] shrink-0 overflow-x-auto overflow-y-hidden">
 							{tabItems}
 						</TabsList>
 						<TabsContent
