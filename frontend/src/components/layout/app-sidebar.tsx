@@ -32,21 +32,26 @@ export function AppSidebar({ onOpenSettings, onResizeStart }: AppSidebarProps) {
 	})
 	const { isMobile, setOpenMobile } = useSidebar()
 
+	// Windows 的窗口自带标题栏，侧栏顶部不再重复放应用名
+	const showHeader = !(hasWails && !isMac)
+
 	return (
 		<Sidebar collapsible="offcanvas">
-			<SidebarHeader className={cn(hasWails && isMac && 'pt-[50px]')}>
-				<div className="flex items-center gap-2 [--wails-draggable:drag]">
-					<img
-						src={appIcon}
-						alt=""
-						width={32}
-						height={32}
-						className="size-8 shrink-0"
-						draggable={false}
-					/>
-					<span className="text-sm font-semibold">Unfurl</span>
-				</div>
-			</SidebarHeader>
+			{showHeader && (
+				<SidebarHeader className={cn(hasWails && isMac && 'pt-[50px]')}>
+					<div className="flex items-center gap-2 [--wails-draggable:drag]">
+						<img
+							src={appIcon}
+							alt=""
+							width={32}
+							height={32}
+							className="size-8 shrink-0"
+							draggable={false}
+						/>
+						<span className="text-sm font-semibold">Unfurl</span>
+					</div>
+				</SidebarHeader>
+			)}
 
 			<SidebarContent>
 				{toolGroups.map((group) => (
