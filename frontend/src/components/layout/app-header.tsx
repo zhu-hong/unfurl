@@ -1,6 +1,7 @@
 import { useRouterState } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { Search } from 'lucide-react'
+import { ToolTitle } from '@/components/layout/tool-title'
 import { Button } from '@/components/ui/button'
 import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -34,15 +35,7 @@ export function AppHeader({ onOpenCommand }: AppHeaderProps) {
 				)}
 			>
 				<SidebarTrigger />
-				{tool && (
-					// 换工具时标题跟着换一次，用短淡入 + 轻微上移替代硬切
-					<span
-						key={tool.id}
-						className="animate-in truncate text-sm font-medium duration-200 ease-out fade-in-0 motion-reduce:animate-none slide-in-from-bottom-1"
-					>
-						{tool.name}
-					</span>
-				)}
+				{tool && <ToolTitle className="text-sm font-medium" text={tool.name} />}
 			</div>
 			<div className="flex items-center gap-1.5 [--wails-draggable:no-drag]">
 				<Button

@@ -238,3 +238,26 @@ html[data-sidebar-resizing="true"] [data-slot="sidebar-container"] {
 		clip-path: polygon(171% 50%, 50% 171%, -50% 71%, 50% -71%);
 	}
 }
+
+/* 头部标题轮换：旧的向上滑出，新的从下方滑入 */
+@keyframes title-in {
+	from {
+		opacity: 0;
+		transform: translateY(100%);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@keyframes title-out {
+	from {
+		opacity: 1;
+		transform: none;
+	}
+	to {
+		opacity: 0;
+		transform: translateY(-100%);
+	}
+}
