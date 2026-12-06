@@ -2,7 +2,7 @@ import { type RefObject, useEffect } from 'react'
 
 // 悬停加速旋转的物理模型：角速度指数逼近目标值，起步和收尾都有缓冲，
 // 所以是越转越快、渐近封顶，移出后自然减速，而不是线性加减速。
-const MAX_SPEED = 6 // rad/s，约 1 转/秒
+const MAX_SPEED = 18 // rad/s，约 2.9 转/秒
 const ACCEL_TAU = 0.9 // 悬停时逼近目标速度的时间常数
 const DECEL_TAU = 0.65 // 移出后逼近停转的时间常数
 const STOP_SPEED = 0.05 // 低于这个速度就停掉 rAF，不再空转
