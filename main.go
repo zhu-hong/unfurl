@@ -91,8 +91,8 @@ func main() {
 		// Window sized to the golden ratio (1000 / 618 ≈ 1.618).
 		Width:     1000,
 		Height:    618,
-		MinWidth:  780,
-		MinHeight: 580,
+		MinWidth:  375,
+		MinHeight: 667,
 		Mac: application.MacWindow{
 			// 标准 NSWindow：点击窗口会激活应用，交通灯和菜单栏都按普通应用走。
 			InvisibleTitleBarHeight: 50,

@@ -3,6 +3,7 @@ import { cn } from 'cn'
 import { Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { getTool } from '@/tools/registry'
 
 const isMac =
@@ -14,6 +15,7 @@ type AppHeaderProps = {
 
 export function AppHeader({ onOpenCommand }: AppHeaderProps) {
 	const { state } = useSidebar()
+	const isMobile = useIsMobile()
 	const pathname = useRouterState({ select: (s) => s.location.pathname })
 	const tool = pathname.startsWith('/tools/')
 		? getTool(pathname.slice('/tools/'.length))
@@ -25,10 +27,12 @@ export function AppHeader({ onOpenCommand }: AppHeaderProps) {
 				className={cn(
 					'flex min-w-0 items-center gap-2 [--wails-draggable:no-drag]',
 					// Clear the macOS traffic lights once the sidebar is collapsed.
-					hasWails && isMac && state === 'collapsed' && 'pl-[84px]',
+					hasWails &&
+						((isMac && state === 'collapsed') || isMobile) &&
+						'pl-[80px]',
 				)}
 			>
-				<SidebarTrigger className="-ml-1" />
+				<SidebarTrigger />
 				{tool && (
 					<span className="truncate text-sm font-medium">{tool.name}</span>
 				)}
