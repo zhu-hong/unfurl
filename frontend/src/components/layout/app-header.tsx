@@ -25,7 +25,8 @@ export function AppHeader({ onOpenCommand }: AppHeaderProps) {
 		<header className="flex h-[56px] shrink-0 items-center justify-between gap-2 border-b border-border px-3 [--wails-draggable:drag]">
 			<div
 				className={cn(
-					'flex min-w-0 items-center gap-2 [--wails-draggable:no-drag]',
+					// 让出交通灯这块 padding 和侧栏滑动同速过渡，否则状态一换就跳 80px
+					'flex min-w-0 items-center gap-2 transition-[padding-left] duration-200 ease-linear [--wails-draggable:no-drag]',
 					// Clear the macOS traffic lights once the sidebar is collapsed.
 					hasWails &&
 						((isMac && state === 'collapsed') || isMobile) &&
@@ -34,7 +35,13 @@ export function AppHeader({ onOpenCommand }: AppHeaderProps) {
 			>
 				<SidebarTrigger />
 				{tool && (
-					<span className="truncate text-sm font-medium">{tool.name}</span>
+					// 换工具时标题跟着换一次，用短淡入 + 轻微上移替代硬切
+					<span
+						key={tool.id}
+						className="animate-in truncate text-sm font-medium duration-200 ease-out fade-in-0 motion-reduce:animate-none slide-in-from-bottom-1"
+					>
+						{tool.name}
+					</span>
 				)}
 			</div>
 			<div className="flex items-center gap-1.5 [--wails-draggable:no-drag]">

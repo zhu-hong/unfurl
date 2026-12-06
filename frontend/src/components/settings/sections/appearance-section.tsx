@@ -36,13 +36,13 @@ export function AppearanceSection() {
 	return (
 		<div className="space-y-6">
 			<SettingsGroup title="主题">
-				<div className="flex gap-1.5">
+				<div className="flex flex-wrap gap-1.5">
 					{themeOptions.map(({ value, label, icon: Icon }) => (
 						<Button
 							key={value}
 							variant={theme === value ? 'default' : 'outline'}
 							size="sm"
-							className="flex-1 gap-1.5"
+							className="flex-1 basis-[6rem] gap-1.5"
 							onClick={() => setTheme(value)}
 						>
 							<Icon />
@@ -53,13 +53,13 @@ export function AppearanceSection() {
 			</SettingsGroup>
 
 			<SettingsGroup title="密度">
-				<div className="flex gap-1.5">
+				<div className="flex flex-wrap gap-1.5">
 					{densityOptions.map(({ value, label, icon: Icon }) => (
 						<Button
 							key={value}
 							variant={density === value ? 'default' : 'outline'}
 							size="sm"
-							className="flex-1 gap-1.5"
+							className="flex-1 basis-[6rem] gap-1.5"
 							onClick={() => setDensity(value)}
 						>
 							<Icon />
@@ -70,13 +70,13 @@ export function AppearanceSection() {
 			</SettingsGroup>
 
 			<SettingsGroup title="圆角">
-				<div className="flex gap-1.5">
+				<div className="flex flex-wrap gap-1.5">
 					{radiusOptions.map(({ value, label, icon: Icon }) => (
 						<Button
 							key={value}
 							variant={radius === value ? 'default' : 'outline'}
 							size="sm"
-							className="flex-1 gap-1.5"
+							className="flex-1 basis-[6rem] gap-1.5"
 							onClick={() => setRadius(value)}
 						>
 							<Icon />

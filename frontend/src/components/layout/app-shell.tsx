@@ -1,4 +1,4 @@
-import { Outlet } from '@tanstack/react-router'
+import { Outlet, useRouterState } from '@tanstack/react-router'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { useEffect, useState } from 'react'
 import { CommandMenu } from '@/components/command/command-menu'
@@ -41,6 +41,9 @@ function readSidebarOpen(): boolean {
 }
 
 export function AppShell() {
+	const pathname = useRouterState({
+		select: (state) => state.location.pathname,
+	})
 	const [commandOpen, setCommandOpen] = useState(false)
 	const [settingsOpen, setSettingsOpen] = useState(false)
 	const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth)
@@ -121,7 +124,13 @@ export function AppShell() {
 				<SidebarInset className="h-svh overflow-hidden">
 					<AppHeader onOpenCommand={() => setCommandOpen(true)} />
 					<div className="min-h-0 flex-1 overflow-auto">
-						<Outlet />
+						{/* 切页时按路径重挂一次，做短淡入 + 4px 上移；减少动效时关掉 */}
+						<div
+							key={pathname}
+							className="h-full animate-in overflow-hidden duration-300 ease-out fade-in-0 motion-reduce:animate-none slide-in-from-bottom-1"
+						>
+							<Outlet />
+						</div>
 					</div>
 				</SidebarInset>
 				<CommandMenu open={commandOpen} onOpenChange={setCommandOpen} />

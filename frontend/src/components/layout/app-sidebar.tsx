@@ -14,6 +14,7 @@ import {
 	SidebarMenu,
 	SidebarMenuButton,
 	SidebarMenuItem,
+	useSidebar,
 } from '@/components/ui/sidebar'
 import { toolGroups, tools } from '@/tools/registry'
 
@@ -29,6 +30,7 @@ export function AppSidebar({ onOpenSettings, onResizeStart }: AppSidebarProps) {
 	const pathname = useRouterState({
 		select: (state) => state.location.pathname,
 	})
+	const { isMobile, setOpenMobile } = useSidebar()
 
 	return (
 		<Sidebar collapsible="offcanvas">
@@ -65,6 +67,12 @@ export function AppSidebar({ onOpenSettings, onResizeStart }: AppSidebarProps) {
 														<Link
 															to="/tools/$toolId"
 															params={{ toolId: tool.id }}
+															// 移动端是抽屉，选完工具就收起来
+															onClick={() => {
+																if (isMobile) {
+																	setOpenMobile(false)
+																}
+															}}
 														/>
 													}
 												>
