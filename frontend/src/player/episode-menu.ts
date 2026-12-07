@@ -32,6 +32,8 @@ const TRIGGER_ID = 'unfurl-episode-trigger'
 const RENDER_LIMIT = 100
 /** 空查询时以当前集为中心，前后各留多少集。 */
 const WINDOW_RADIUS = 30
+/** 总集数超过这个值才显示搜索框。 */
+const SEARCH_MIN_EPISODES = 50
 
 /**
  * 只选出一部分集数挂到 DOM。空查询显示当前集附近的一段，避免几百上千集
@@ -134,6 +136,9 @@ export function mountEpisodeMenu(
 	search.setAttribute('aria-label', '搜索选集')
 	search.autocomplete = 'off'
 	search.spellcheck = false
+	// 集数少时菜单本身就能一眼看完，不显示搜索框。
+	const searchEnabled = episodes.length > SEARCH_MIN_EPISODES
+	search.hidden = !searchEnabled
 
 	const hint = document.createElement('p')
 	hint.className = 'unfurl-episode-hint'
@@ -212,14 +217,15 @@ export function mountEpisodeMenu(
 		}
 		list.scrollTop = 0
 
-		if (items.length === 0) {
+		if (!searchEnabled) {
+			hint.textContent = ''
+		} else if (items.length === 0) {
 			hint.textContent = '没有匹配的选集'
 		} else if (search.value.trim()) {
-			hint.textContent = truncated
-				? `匹配 ${total} 集，显示前 ${RENDER_LIMIT} 集`
-				: `匹配 ${total} 集`
+			// 不显示匹配数量，只在结果被截断时提示继续输入。
+			hint.textContent = truncated ? '结果较多，继续输入缩小范围' : ''
 		} else if (truncated) {
-			hint.textContent = `共 ${total} 集，输入集名或序号查找`
+			hint.textContent = `共 ${total} 集`
 		} else {
 			hint.textContent = ''
 		}
@@ -291,14 +297,12 @@ export function mountEpisodeMenu(
 
 		search.value = ''
 		render()
-		// v10 打开菜单后会用一帧把焦点放到第一项；等它做完再抢回输入框，
-		// 否则打开后直接打字会被菜单的 typeahead 吃掉。
+		// 等 v10 完成打开和初始高亮后，把当前集滚进可视区。
+		// 不主动聚焦搜索框，需要搜索时用户自己点。
 		window.requestAnimationFrame(() => {
 			window.requestAnimationFrame(() => {
 				if (!menu.open) return
 
-				// 默认窗口以当前集为中心，打开时也把当前集滚进可视区，
-				// 否则列表从窗口开头显示，当前集可能还在屏幕外。
 				const current = list.querySelector<HTMLElement>('[aria-current="true"]')
 				if (current) {
 					const listRect = list.getBoundingClientRect()
@@ -309,7 +313,6 @@ export function mountEpisodeMenu(
 						offset - (list.clientHeight - currentRect.height) / 2,
 					)
 				}
-				search.focus({ preventScroll: true })
 			})
 		})
 	})

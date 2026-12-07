@@ -38,7 +38,8 @@
 }
 
 .unfurl-episode-menu {
-	--media-menu-width: min(18rem, 70vw);
+	/* v10 会把算好的宽度写进内联 --media-menu-width，这里必须盖掉。 */
+	--media-menu-width: min(18rem, 70vw) !important;
 }
 
 /* 输入框和提示固定，只有列表滚动；否则搜索框会跟着几百集一起滚走。 */
@@ -63,6 +64,10 @@
 	appearance: none;
 }
 
+.unfurl-episode-search[hidden] {
+	display: none;
+}
+
 .unfurl-episode-search::placeholder {
 	color: var(--media-muted-foreground, rgba(255, 255, 255, 0.65));
 }
@@ -77,8 +82,10 @@
 
 .unfurl-episode-hint {
 	flex: none;
-	margin: 0;
-	padding-inline: calc(var(--media-spacing, 4px) * 2);
+	margin-block: calc(var(--media-spacing, 4px) * 1.5) 0;
+	padding: 0 calc(var(--media-spacing, 4px) * 2)
+		calc(var(--media-spacing, 4px) * 1.5);
+	border-bottom: 1px solid var(--media-muted, rgba(255, 255, 255, 0.15));
 	color: var(--media-muted-foreground, rgba(255, 255, 255, 0.65));
 	font-size: 0.6875rem;
 	line-height: 1.4;
