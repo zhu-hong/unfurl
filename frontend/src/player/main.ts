@@ -62,6 +62,7 @@ interface HlsVideo extends HTMLElement {
 	duration: number
 	ended: boolean
 	readyState: number
+	streamType: 'on-demand' | 'live' | 'unknown'
 	error: PlaybackError | null
 	play(): Promise<void>
 }
@@ -266,9 +267,17 @@ function writeSavedEpisode(
 	}
 }
 
+/** 直播不记播放位置；HLS 的 streamType 优先，duration 兜底。 */
+function isLiveStream(): boolean {
+	return (
+		video.streamType === 'live' || video.duration === Number.POSITIVE_INFINITY
+	)
+}
+
 /** 播放中每 5 秒、暂停/切集/隐藏页面时落盘。 */
 function savePosition(force = false) {
 	if (!currentPlaylistURL || !currentEpisodeURL) return
+	if (isLiveStream()) return
 	if (!video.ended && video.readyState < 1) return
 	// 换集时旧视频会先 pause 到 0，别用它覆盖已保存的续播点。
 	if (!video.ended && video.currentTime <= 0) return
@@ -325,11 +334,11 @@ function playEpisode(episodeURL: string, options: PlayEpisodeOptions = {}) {
 	if (startTime > 0) {
 		resumeHandler = () => {
 			resumeHandler = null
-			if (request !== playbackRequest) return
+			if (request !== playbackRequest || isLiveStream()) return
 			const duration = video.duration
 			if (
 				Number.isFinite(duration) &&
-				startTime > 5 &&
+				startTime >= 5 &&
 				startTime < duration - 3
 			) {
 				video.currentTime = startTime
@@ -578,6 +587,13 @@ async function main() {
 	video.addEventListener('pause', () => savePosition(true))
 	video.addEventListener('seeked', () => savePosition(true))
 	video.addEventListener('ended', () => savePosition(true))
+	// 识别出直播后把已有的时间清零，只保留频道本身。
+	video.addEventListener('streamtypechange', () => {
+		if (video.streamType !== 'live') return
+		if (currentPlaylistURL && currentEpisodeURL) {
+			writeSavedEpisode(currentPlaylistURL, currentEpisodeURL, 0)
+		}
+	})
 	window.addEventListener('pagehide', () => savePosition(true))
 	window.addEventListener('beforeunload', () => savePosition(true))
 	document.addEventListener('visibilitychange', () => {
