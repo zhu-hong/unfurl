@@ -1,7 +1,7 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { Settings } from 'lucide-react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import appIcon from '@/assets/app-icon-small.svg'
 import {
 	Sidebar,
@@ -16,7 +16,18 @@ import {
 	SidebarMenuItem,
 	useSidebar,
 } from '@/components/ui/sidebar'
+import { toast } from '@/components/ui/toast'
 import { toolGroups, tools } from '@/tools/registry'
+
+async function openExternal(url: string) {
+	try {
+		const { Browser } = await import('@wailsio/runtime')
+		await Browser.OpenURL(url)
+	} catch (cause) {
+		console.error('打开外链失败', cause)
+		toast.add({ type: 'error', title: '打开 IPTV 失败' })
+	}
+}
 
 const isMac =
 	typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac')
@@ -32,7 +43,6 @@ export function AppSidebar({ onOpenSettings, onResizeStart }: AppSidebarProps) {
 	})
 	const { isMobile, setOpenMobile } = useSidebar()
 
-	// Windows 的窗口自带标题栏，侧栏顶部不再重复放应用名
 	const showHeader = !(hasWails && !isMac)
 
 	return (
@@ -63,23 +73,40 @@ export function AppSidebar({ onOpenSettings, onResizeStart }: AppSidebarProps) {
 									.filter((tool) => tool.group === group)
 									.map((tool) => {
 										const Icon = tool.icon
+										const onToolClick = (e: MouseEvent) => {
+											if (isMobile) {
+												setOpenMobile(false)
+											}
+											if (tool.type === 'external' && hasWails) {
+												e.preventDefault()
+												void openExternal(tool.url)
+											}
+										}
+										const renderTarget =
+											tool.type === 'internal' ? (
+												<Link
+													to="/tools/$toolId"
+													params={{ toolId: tool.id }}
+													onClick={onToolClick}
+												/>
+											) : (
+												<a
+													href={tool.url}
+													target="_blank"
+													rel="noopener noreferrer"
+													onClick={onToolClick}
+												/>
+											)
+
 										return (
 											<SidebarMenuItem key={tool.id}>
 												<SidebarMenuButton
-													isActive={pathname === `/tools/${tool.id}`}
-													tooltip={tool.name}
-													render={
-														<Link
-															to="/tools/$toolId"
-															params={{ toolId: tool.id }}
-															// 移动端是抽屉，选完工具就收起来
-															onClick={() => {
-																if (isMobile) {
-																	setOpenMobile(false)
-																}
-															}}
-														/>
+													isActive={
+														tool.type === 'internal' &&
+														pathname === `/tools/${tool.id}`
 													}
+													tooltip={tool.name}
+													render={renderTarget}
 												>
 													<Icon />
 													<span>{tool.name}</span>

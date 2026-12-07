@@ -16,17 +16,18 @@ export const Route = createFileRoute('/tools/$toolId')({ component: ToolPage })
 // 卸载。输入、解析结果和滚动位置都跟着 DOM 活着，只有 effect 会被暂停。
 function ToolPage() {
 	const { toolId } = Route.useParams()
-	const [visited, setVisited] = useState<string[]>(() =>
-		getTool(toolId) ? [toolId] : [],
-	)
+	const [visited, setVisited] = useState<string[]>(() => {
+		const initialTool = getTool(toolId)
+		return initialTool?.type === 'internal' ? [toolId] : []
+	})
 	const tool = getTool(toolId)
 
 	// 在渲染阶段补栈，避免新页面先空白一帧。
-	if (tool && !visited.includes(toolId)) {
+	if (tool?.type === 'internal' && !visited.includes(toolId)) {
 		setVisited([...visited, toolId])
 	}
 
-	if (!tool) {
+	if (!tool || tool.type === 'external') {
 		return (
 			<div className="flex h-full flex-col items-center justify-center gap-3 p-8">
 				<p className="text-sm text-muted-foreground">工具不存在</p>
@@ -41,7 +42,7 @@ function ToolPage() {
 		<>
 			{visited.map((id) => {
 				const item = getTool(id)
-				if (!item) {
+				if (!item || item.type !== 'internal') {
 					return null
 				}
 				return (
@@ -55,7 +56,7 @@ function ToolPage() {
 }
 
 type ToolViewProps = {
-	tool: Tool
+	tool: Extract<Tool, { type: 'internal' }>
 	active: boolean
 }
 

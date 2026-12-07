@@ -1,20 +1,30 @@
-import { ListVideo, type LucideIcon, Scissors } from 'lucide-react'
+import { ListVideo, type LucideIcon, Scissors, Tv } from 'lucide-react'
 import { type ComponentType, lazy } from 'react'
 
 // One tool is one directory under src/tools/<id>: the page, its API client and
 // its subcomponents live together. The registry only carries what the shell
 // needs to list and route the tool.
-export type Tool = {
+type ToolMetadata = {
 	id: string
 	name: string
 	group: string
 	icon: LucideIcon
-	// Loaded on first visit, so the shell does not ship every tool up front.
-	component: ComponentType
 }
+
+export type Tool =
+	| (ToolMetadata & {
+			type: 'internal'
+			// Loaded on first visit, so the shell does not ship every tool up front.
+			component: ComponentType
+	  })
+	| (ToolMetadata & {
+			type: 'external'
+			url: string
+	  })
 
 export const tools: Tool[] = [
 	{
+		type: 'internal',
 		id: 'bf-adblock',
 		name: '暴风资源去广告',
 		group: '暴风资源',
@@ -22,11 +32,20 @@ export const tools: Tool[] = [
 		component: lazy(() => import('./bf-adblock')),
 	},
 	{
+		type: 'internal',
 		id: 'bf-subscriptions',
 		name: '暴风资源订阅',
 		group: '暴风资源',
 		icon: ListVideo,
 		component: lazy(() => import('./bf-subscriptions')),
+	},
+	{
+		type: 'external',
+		id: 'iptv',
+		name: 'IPTV',
+		group: 'IPTV',
+		icon: Tv,
+		url: 'http://192.168.2.100:1905/admin',
 	},
 ]
 
