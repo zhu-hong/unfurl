@@ -45,6 +45,10 @@ interface HlsVideo extends HTMLElement {
 	} | null
 	videoWidth: number
 	videoHeight: number
+	currentTime: number
+	duration: number
+	ended: boolean
+	readyState: number
 	error: PlaybackError | null
 	play(): Promise<void>
 }
@@ -100,9 +104,22 @@ const HLS_DETAIL_LABELS: Record<string, string> = {
 	otherError: '其他错误',
 }
 
+interface PlayEpisodeOptions {
+	force?: boolean
+	startTime?: number
+}
+
+interface SavedEpisode {
+	url: string
+	time: number
+}
+
 let playbackRequest = 0
+let currentPlaylistURL = ''
 let currentEpisodeURL = ''
 let metadataPlayHandler: (() => void) | null = null
+let resumeHandler: (() => void) | null = null
+let lastSavedAt = 0
 let lastFittedWidth = 0
 let lastFittedHeight = 0
 let fitting = false
@@ -191,25 +208,68 @@ function describePlaybackError(
 	}
 }
 
-function readLastEpisode(playlistURL: string): string | null {
+function readSavedEpisode(playlistURL: string): SavedEpisode | null {
 	try {
-		return localStorage.getItem(LAST_EPISODE_PREFIX + playlistURL)
+		const raw = localStorage.getItem(LAST_EPISODE_PREFIX + playlistURL)
+		if (!raw) return null
+
+		try {
+			const parsed = JSON.parse(raw) as Partial<SavedEpisode> | null
+			if (parsed && typeof parsed.url === 'string') {
+				const time =
+					typeof parsed.time === 'number' && Number.isFinite(parsed.time)
+						? Math.max(0, parsed.time)
+						: 0
+				return { url: parsed.url, time }
+			}
+		} catch {
+			// 旧格式直接存的是选集 URL，下面按纯 URL 兼容。
+		}
+
+		return { url: raw, time: 0 }
 	} catch (error) {
-		console.warn('读取上次播放的选集失败', error)
+		console.warn('读取上次播放位置失败', error)
 		return null
 	}
 }
 
-function writeLastEpisode(playlistURL: string, episodeURL: string) {
+function writeSavedEpisode(
+	playlistURL: string,
+	episodeURL: string,
+	time: number,
+) {
 	try {
-		localStorage.setItem(LAST_EPISODE_PREFIX + playlistURL, episodeURL)
+		const saved: SavedEpisode = {
+			url: episodeURL,
+			time: Math.max(0, Math.floor(time)),
+		}
+		localStorage.setItem(
+			LAST_EPISODE_PREFIX + playlistURL,
+			JSON.stringify(saved),
+		)
 	} catch (error) {
-		console.warn('保存上次播放的选集失败', error)
+		console.warn('保存播放位置失败', error)
 	}
 }
 
+/** 播放中每 5 秒、暂停/切集/隐藏页面时落盘。 */
+function savePosition(force = false) {
+	if (!currentPlaylistURL || !currentEpisodeURL) return
+	if (!video.ended && video.readyState < 1) return
+	// 换集时旧视频会先 pause 到 0，别用它覆盖已保存的续播点。
+	if (!video.ended && video.currentTime <= 0) return
+
+	const now = Date.now()
+	if (!force && now - lastSavedAt < 5_000) return
+
+	lastSavedAt = now
+	const time = video.ended ? 0 : video.currentTime
+	writeSavedEpisode(currentPlaylistURL, currentEpisodeURL, time)
+}
+
 /** 切换 source 并尝试播放；自动播放被浏览器拦截时保留中央播放按钮。 */
-function playEpisode(episodeURL: string, force = false) {
+function playEpisode(episodeURL: string, options: PlayEpisodeOptions = {}) {
+	const { force = false, startTime = 0 } = options
 	currentEpisodeURL = episodeURL
 	// 重试同一地址时先清空 source，否则 v10 会认为结构相同而跳过重新加载。
 	if (force) video.source = null
@@ -235,9 +295,33 @@ function playEpisode(episodeURL: string, force = false) {
 				'播放失败：无法开始播放',
 				'error',
 				`地址：${episodeURL}\n原因：${reason}`,
-				() => playEpisode(episodeURL, true),
+				() =>
+					playEpisode(episodeURL, {
+						force: true,
+						startTime: startTime || video.currentTime,
+					}),
 			)
 		})
+	}
+
+	if (resumeHandler) {
+		video.removeEventListener('loadedmetadata', resumeHandler)
+		resumeHandler = null
+	}
+	if (startTime > 0) {
+		resumeHandler = () => {
+			resumeHandler = null
+			if (request !== playbackRequest) return
+			const duration = video.duration
+			if (
+				Number.isFinite(duration) &&
+				startTime > 5 &&
+				startTime < duration - 3
+			) {
+				video.currentTime = startTime
+			}
+		}
+		video.addEventListener('loadedmetadata', resumeHandler, { once: true })
 	}
 
 	// hls.js 要等清单和首段就绪；直接 play 可能被加载过程打断，元数据到了再补一次。
@@ -388,26 +472,34 @@ function setupEpisodes(
 	episodes: Episode[],
 	playlistURL: string,
 ) {
-	let currentIndex = episodes.findIndex(
-		(episode) => episode.url === readLastEpisode(playlistURL),
-	)
+	currentPlaylistURL = playlistURL
+	const saved = readSavedEpisode(playlistURL)
+	let currentIndex = saved
+		? episodes.findIndex((episode) => episode.url === saved.url)
+		: -1
 	if (currentIndex < 0) currentIndex = 0
+
+	const startTime =
+		saved && saved.url === episodes[currentIndex]?.url ? saved.time : 0
 
 	let menu: ReturnType<typeof mountEpisodeMenu> = null
 
-	const choose = (index: number) => {
+	const choose = (index: number, at = 0) => {
 		const episode = episodes[index]
 		if (!episode) return
-		writeLastEpisode(playlistURL, episode.url)
+
+		// 先记下正在播的上一集和时间，再切到新的一集。
+		savePosition(true)
+		writeSavedEpisode(playlistURL, episode.url, at)
 		menu?.setCurrent(index)
-		playEpisode(episode.url)
+		playEpisode(episode.url, { startTime: at })
 	}
 
 	if (episodes.length > 1) {
 		menu = mountEpisodeMenu(root, episodes, currentIndex, choose)
 	}
 
-	choose(currentIndex)
+	choose(currentIndex, startTime)
 }
 
 async function main() {
@@ -435,6 +527,16 @@ async function main() {
 		})
 	}
 
+	video.addEventListener('timeupdate', () => savePosition())
+	video.addEventListener('pause', () => savePosition(true))
+	video.addEventListener('seeked', () => savePosition(true))
+	video.addEventListener('ended', () => savePosition(true))
+	window.addEventListener('pagehide', () => savePosition(true))
+	window.addEventListener('beforeunload', () => savePosition(true))
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'hidden') savePosition(true)
+	})
+
 	video.addEventListener('error', (event) => {
 		const error =
 			video.error ?? ((event as ErrorEvent).error as PlaybackError | null)
@@ -444,8 +546,14 @@ async function main() {
 			video.source?.src ?? '',
 		)
 		showNotice(message, 'error', detail, () => {
-			if (currentEpisodeURL) playEpisode(currentEpisodeURL, true)
-			else window.location.reload()
+			if (currentEpisodeURL) {
+				playEpisode(currentEpisodeURL, {
+					force: true,
+					startTime: video.currentTime,
+				})
+			} else {
+				window.location.reload()
+			}
 		})
 	})
 
@@ -463,7 +571,11 @@ async function main() {
 		if (episodes) {
 			setupEpisodes(root, episodes, playlistURL)
 		} else {
-			playEpisode(playlistURL)
+			currentPlaylistURL = playlistURL
+			const saved = readSavedEpisode(playlistURL)
+			playEpisode(playlistURL, {
+				startTime: saved?.url === playlistURL ? saved.time : 0,
+			})
 		}
 	} catch (error) {
 		console.error('加载播放列表失败', error)
