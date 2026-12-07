@@ -23,13 +23,11 @@ function stripVideojsLocaleLoaders(): Plugin {
 }
 
 // 播放器页单独构建：不加载 React、Tailwind、Router 插件，产物只包含播放器代码。
+// 这里不能用 hls.js 的 light 构建：它去掉了 MPEG-TS 的 HEVC/AC-3 支持，
+// 而播放器要播 H.265 直播，必须用完整版。
 export default defineConfig({
 	base: './',
 	plugins: [stripVideojsLocaleLoaders()],
-	resolve: {
-		// 不要字幕和备用音轨，用 hls.js 的 light 构建，体积约为完整版的三分之二。
-		alias: [{ find: /^hls\.js$/, replacement: 'hls.js/light' }],
-	},
 	input: {
 		player: fileURLToPath(new URL('./player.html', import.meta.url)),
 	},

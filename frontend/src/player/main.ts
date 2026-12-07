@@ -134,6 +134,7 @@ let currentEpisodeURL = ''
 let metadataPlayHandler: (() => void) | null = null
 let resumeHandler: (() => void) | null = null
 let controlsGuard: MutationObserver | null = null
+let noVideoTimer: number | null = null
 let lastSavedAt = 0
 let lastFittedWidth = 0
 let lastFittedHeight = 0
@@ -290,8 +291,56 @@ function savePosition(force = false) {
 	writeSavedEpisode(currentPlaylistURL, currentEpisodeURL, time)
 }
 
+function stopNoVideoWatch() {
+	if (noVideoTimer !== null) {
+		window.clearInterval(noVideoTimer)
+		noVideoTimer = null
+	}
+}
+
+/** 声音在走但视频轨一直没解出来时给可读提示，避免只有声音的黑屏。 */
+function startNoVideoWatch(request: number) {
+	stopNoVideoWatch()
+	let playingFor = 0
+
+	noVideoTimer = window.setInterval(() => {
+		if (request !== playbackRequest) {
+			stopNoVideoWatch()
+			return
+		}
+		if (video.error || video.videoWidth > 0) {
+			stopNoVideoWatch()
+			return
+		}
+		if (video.currentTime < 1) return
+
+		playingFor += 500
+		if (playingFor < 4_000) return
+
+		stopNoVideoWatch()
+		console.error('播放器没有视频画面', {
+			width: video.videoWidth,
+			duration: video.duration,
+			streamType: video.streamType,
+		})
+		showNotice(
+			'播放异常：没有视频画面',
+			'error',
+			[
+				'当前环境无法解码这个视频，音频仍在播放。',
+				'可能是 H.265/HEVC 或 4K 编码不受支持。',
+				currentEpisodeURL ? `地址：${currentEpisodeURL}` : '',
+			]
+				.filter(Boolean)
+				.join('\n'),
+		)
+	}, 500)
+}
+
 /** 切换 source 并尝试播放；自动播放被浏览器拦截时保留中央播放按钮。 */
 function playEpisode(episodeURL: string, options: PlayEpisodeOptions = {}) {
+	stopNoVideoWatch()
+
 	const { force = false, startTime = 0 } = options
 	currentEpisodeURL = episodeURL
 	// 重试同一地址时先清空 source，否则 v10 会认为结构相同而跳过重新加载。
@@ -362,6 +411,7 @@ function playEpisode(episodeURL: string, options: PlayEpisodeOptions = {}) {
 	}
 
 	attempt()
+	startNoVideoWatch(request)
 }
 
 /** 加载失败时把控制条露出来，让用户能打开选集换一集。 */
