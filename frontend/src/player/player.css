@@ -47,13 +47,19 @@ video-neutral-skin {
 	display: none;
 }
 
-/* 出错时允许选中和滚动，长地址、HTTP 状态才能被看到和复制。 */
+/* 出错时只让文字和按钮接收点击，其余区域穿透到播放器控制条，
+   这样选集按钮仍然可点。 */
 #notice[data-state="error"] {
 	justify-content: safe center;
-	overflow-y: auto;
-	pointer-events: auto;
+	pointer-events: none;
 	user-select: text;
 	-webkit-user-select: text;
+}
+
+#notice[data-state="error"] .notice-text,
+#notice[data-state="error"] .notice-detail,
+#notice-retry {
+	pointer-events: auto;
 }
 
 .notice-detail {

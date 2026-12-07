@@ -131,6 +131,8 @@ export function mountEpisodeMenu(
 
 	const search = document.createElement('input')
 	search.type = 'search'
+	search.id = 'unfurl-episode-search'
+	search.name = 'episode-search'
 	search.className = 'unfurl-episode-search'
 	search.placeholder = '搜索集名或序号'
 	search.setAttribute('aria-label', '搜索选集')

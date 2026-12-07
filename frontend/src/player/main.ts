@@ -29,6 +29,19 @@ interface PlaybackError extends MediaError {
  * 只声明页面用到的 hlsjs-video 成员。source 显式给 type，因为应用的
  * 去广告地址没有 .m3u8 后缀，引擎无法靠 URL 判断这是 HLS。
  */
+interface PlayerStoreState {
+	error: PlaybackError | null
+}
+
+interface PlayerStore {
+	state: PlayerStoreState
+	subscribe(callback: () => void): () => void
+}
+
+interface VideoPlayerElement extends HTMLElement {
+	store: PlayerStore | null
+}
+
 interface HlsVideo extends HTMLElement {
 	source: {
 		src: string
@@ -119,6 +132,7 @@ let currentPlaylistURL = ''
 let currentEpisodeURL = ''
 let metadataPlayHandler: (() => void) | null = null
 let resumeHandler: (() => void) | null = null
+let controlsGuard: MutationObserver | null = null
 let lastSavedAt = 0
 let lastFittedWidth = 0
 let lastFittedHeight = 0
@@ -341,6 +355,35 @@ function playEpisode(episodeURL: string, options: PlayEpisodeOptions = {}) {
 	attempt()
 }
 
+/** 加载失败时把控制条露出来，让用户能打开选集换一集。 */
+function revealPlayerControls(root: ShadowRoot) {
+	const controls = root.querySelector<HTMLElement>('media-controls')
+	if (!controls) return
+
+	// v10 会因为播放器没 started 把控制条设成 inert，并在状态更新时反复加回。
+	// 错误态下持续摘掉它，等新集元数据到了再停。
+	controls.inert = false
+	controlsGuard?.disconnect()
+	controlsGuard = new MutationObserver(() => {
+		if (controls.inert) controls.inert = false
+	})
+	controlsGuard.observe(controls, {
+		attributes: true,
+		attributeFilter: ['inert'],
+	})
+
+	const host = root.host
+	if (host instanceof HTMLElement) {
+		host.style.setProperty('--media-controls-before-start', 'visible')
+	}
+}
+
+/** 新集开始加载后交还控制条的显隐和 inert 管理给 v10。 */
+function releasePlayerControls() {
+	controlsGuard?.disconnect()
+	controlsGuard = null
+}
+
 /** 皮肤内部是 open shadow root，注入样式去掉画中画、投屏和字幕入口。 */
 function hideExtraControls(root: ShadowRoot) {
 	injectShadowStyle(
@@ -505,6 +548,7 @@ function setupEpisodes(
 async function main() {
 	await customElements.whenDefined('hlsjs-video')
 	await customElements.whenDefined('video-neutral-skin')
+	await customElements.whenDefined('video-player')
 	// 等一帧，保证已有的自定义元素完成升级、皮肤 shadow root 已挂载。
 	await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 
@@ -512,9 +556,12 @@ async function main() {
 	if (!root) throw new Error('播放器皮肤未挂载')
 
 	hideExtraControls(root)
+	// v10 自带的错误对话框是模态的，会和下面的详细提示叠在一起，直接移除。
+	root.querySelector('media-error-dialog')?.remove()
 	void mountNativeFullscreenButton(root)
 
 	video.addEventListener('loadedmetadata', () => {
+		releasePlayerControls()
 		hideNotice()
 		app.removeAttribute('data-loading')
 	})
@@ -537,10 +584,22 @@ async function main() {
 		if (document.visibilityState === 'hidden') savePosition(true)
 	})
 
-	video.addEventListener('error', (event) => {
-		const error =
-			video.error ?? ((event as ErrorEvent).error as PlaybackError | null)
-		console.error('播放器加载失败', error, event)
+	let shownError: PlaybackError | null = null
+	const handlePlaybackError = (error: PlaybackError | null) => {
+		if (!error) {
+			if (!shownError) return
+			shownError = null
+			// v10 清掉错误状态时，只在提示还处于错误态时收起；
+			// 播放列表错误不归它管，不能被这里误关。
+			if (notice.dataset.state === 'error') hideNotice()
+			return
+		}
+		if (error === shownError) return
+
+		shownError = error
+		console.error('播放器错误', error)
+		app.removeAttribute('data-loading')
+		revealPlayerControls(root)
 		const { message, detail } = describePlaybackError(
 			error,
 			video.source?.src ?? '',
@@ -555,7 +614,30 @@ async function main() {
 				window.location.reload()
 			}
 		})
+	}
+
+	video.addEventListener('error', (event) => {
+		handlePlaybackError(
+			video.error ?? ((event as ErrorEvent).error as PlaybackError | null),
+		)
 	})
+
+	// v10 自己的错误状态也接进来。它由 media error 事件同步，可能比元素
+	// 监听更早或更晚触发，同一个错误对象按引用去重。
+	const player = document.querySelector<VideoPlayerElement>('video-player')
+	if (player?.store) {
+		let lastStoreError: PlaybackError | null = null
+		const syncStoreError = () => {
+			const error = player.store?.state.error ?? null
+			if (error === lastStoreError) return
+			lastStoreError = error
+			handlePlaybackError(error)
+		}
+		player.store.subscribe(syncStoreError)
+		syncStoreError()
+	} else {
+		console.warn('找不到 v10 播放器 store，错误提示只接元素事件')
+	}
 
 	const rawURL = new URLSearchParams(location.search).get('url')?.trim() ?? ''
 	if (!rawURL) {
