@@ -1,0 +1,64 @@
+/* 选集按钮和菜单都在 Neutral 皮肤的 shadow root 内，使用皮肤的 CSS 变量。 */
+.unfurl-episode-trigger {
+	display: flex;
+	align-items: center;
+	max-width: min(12rem, 30vw);
+	height: var(--media-control-size, 36px);
+	padding-inline: calc(var(--media-spacing, 4px) * 1.5);
+	color: var(--media-foreground, #fff);
+	font: inherit;
+	font-size: 0.8125rem;
+	font-weight: 500;
+	line-height: 1;
+	white-space: nowrap;
+	background: transparent;
+	border: 0;
+	border-radius: var(--media-control-radius, 6px);
+	outline: 2px solid transparent;
+	outline-offset: -2px;
+	cursor: pointer;
+	appearance: none;
+	text-shadow: 0 1px 0 var(--media-shadow-current-color, transparent);
+}
+
+.unfurl-episode-trigger:hover,
+.unfurl-episode-trigger[aria-expanded="true"] {
+	background-color: var(--media-button-highlight, rgba(255, 255, 255, 0.15));
+}
+
+.unfurl-episode-trigger:focus-visible {
+	outline-color: var(--media-ring, #fff);
+}
+
+.unfurl-episode-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.unfurl-episode-menu {
+	--media-menu-width: min(18rem, 70vw);
+}
+
+.unfurl-episode-item {
+	gap: calc(var(--media-spacing, 4px) * 1.5);
+}
+
+.unfurl-episode-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.unfurl-episode-check {
+	flex: none;
+	margin-inline-start: auto;
+	opacity: 0;
+	color: currentColor;
+}
+
+.unfurl-episode-item[aria-current="true"] .unfurl-episode-check {
+	opacity: 1;
+}

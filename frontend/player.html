@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+	<meta name="color-scheme" content="dark" />
+	<title>播放器</title>
+	<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+	<style>
+		html,
+		body {
+			margin: 0;
+			height: 100%;
+			background: #000;
+			overflow: hidden;
+		}
+	</style>
+	<script>
+		Object.defineProperty(window, 'hasWails', {
+			value: location.protocol === 'wails:' || location.hostname === 'wails.localhost'
+		})
+	</script>
+	<script type="module" src="/src/player/main.ts"></script>
+</head>
+
+<body>
+	<div id="app" data-loading>
+		<p id="notice" role="status" aria-live="polite" data-state="loading">
+			<span class="notice-spinner" aria-hidden="true"></span>
+			<span class="notice-text">正在加载…</span>
+		</p>
+
+		<video-player>
+			<video-neutral-skin>
+				<hlsjs-video autoplay playsinline preload="metadata" disablepictureinpicture></hlsjs-video>
+			</video-neutral-skin>
+		</video-player>
+
+		<unfurl-player-titlebar></unfurl-player-titlebar>
+	</div>
+</body>
+
+</html>

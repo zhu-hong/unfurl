@@ -1,0 +1,116 @@
+/* 播放器窗口的自建标题栏，放在 light DOM 里，Wails 才能命中 --wails-draggable。 */
+unfurl-player-titlebar {
+	position: fixed;
+	inset: 0 0 auto;
+	z-index: 300;
+	display: block;
+	height: 32px;
+	pointer-events: none;
+}
+
+unfurl-player-titlebar[hidden] {
+	display: none;
+}
+
+.unfurl-titlebar {
+	display: flex;
+	align-items: center;
+	height: 100%;
+	padding-left: 9px;
+	color: #fff;
+	background: linear-gradient(
+		to bottom,
+		rgba(0, 0, 0, 0.58),
+		rgba(0, 0, 0, 0.28)
+	);
+	backdrop-filter: blur(4px);
+	pointer-events: auto;
+	user-select: none;
+	-webkit-user-select: none;
+	--wails-draggable: drag;
+	transition:
+		translate 180ms ease,
+		opacity 180ms ease;
+}
+
+.unfurl-titlebar[data-hidden] {
+	translate: 0 -100%;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.unfurl-titlebar-drag {
+	flex: 1 1 auto;
+	align-self: stretch;
+}
+
+.unfurl-titlebar-buttons {
+	display: flex;
+	align-items: stretch;
+	align-self: stretch;
+	--wails-draggable: no-drag;
+}
+
+.unfurl-titlebar-button {
+	display: grid;
+	place-items: center;
+	width: 32px;
+	height: 100%;
+	padding: 0;
+	color: rgba(255, 255, 255, 0.78);
+	background: transparent;
+	border: 0;
+	cursor: pointer;
+	outline: 2px solid transparent;
+	outline-offset: -2px;
+	appearance: none;
+	transition:
+		background-color 120ms ease,
+		color 120ms ease;
+}
+
+.unfurl-titlebar-button svg {
+	display: block;
+	width: 12px;
+	height: 12px;
+}
+
+.unfurl-titlebar-button:hover {
+	color: #fff;
+	background-color: rgba(255, 255, 255, 0.12);
+}
+
+.unfurl-titlebar-button:focus-visible {
+	outline-color: rgba(255, 255, 255, 0.65);
+}
+
+.unfurl-titlebar-button[disabled] {
+	opacity: 0.35;
+	pointer-events: none;
+}
+
+.unfurl-titlebar-close:hover {
+	color: #fff;
+	background-color: #e5484d;
+}
+
+.unfurl-titlebar-pin[aria-pressed="true"] {
+	color: #fff;
+	background-color: rgba(255, 255, 255, 0.16);
+}
+
+.unfurl-titlebar-max .unfurl-titlebar-max-icon {
+	display: block;
+}
+
+.unfurl-titlebar-max .unfurl-titlebar-restore-icon {
+	display: none;
+}
+
+.unfurl-titlebar-max[data-maximised="true"] .unfurl-titlebar-max-icon {
+	display: none;
+}
+
+.unfurl-titlebar-max[data-maximised="true"] .unfurl-titlebar-restore-icon {
+	display: block;
+}

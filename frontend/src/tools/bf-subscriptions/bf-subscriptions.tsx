@@ -22,7 +22,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/toast'
-import { canUseIINA, openInIINA } from '@/lib/player'
+import { play as openPlayer } from '@/lib/player'
 import {
 	addSubscription,
 	deleteSubscription,
@@ -165,11 +165,9 @@ function SubscriptionRow({
 						>
 							{copied ? <Check /> : <Copy />}
 						</ActionButton>
-						{canUseIINA() ? (
-							<ActionButton label="播放" disabled={busy} onClick={onPlay}>
-								{playing ? <Loader2 className="animate-spin" /> : <Play />}
-							</ActionButton>
-						) : null}
+						<ActionButton label="播放" disabled={busy} onClick={onPlay}>
+							{playing ? <Loader2 className="animate-spin" /> : <Play />}
+						</ActionButton>
 						<ActionButton label="删除" disabled={busy} onClick={onDelete}>
 							<Trash2 className="text-destructive" />
 						</ActionButton>
@@ -339,10 +337,10 @@ export function BfSubscriptions() {
 		}
 		setPlayingId(sub.id)
 		try {
-			await openInIINA(playlistUrl(sub.id, true))
+			await openPlayer(playlistUrl(sub.id, true))
 		} catch (cause) {
-			console.error('打开 IINA 失败', cause)
-			toast.add({ type: 'error', title: '打开 IINA 失败' })
+			console.error('打开播放器失败', cause)
+			toast.add({ type: 'error', title: '打开播放器失败' })
 		} finally {
 			setPlayingId(null)
 		}

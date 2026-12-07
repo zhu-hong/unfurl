@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
-import { canUseIINA, openInIINA } from '@/lib/player'
+import { play as openPlayer } from '@/lib/player'
 import { type AnalyseResult, analyse as analyseSource } from './api'
 
 function formatDuration(seconds: number): string {
@@ -102,10 +102,10 @@ export function BfAdBlock() {
 		if (!result || playing) return
 		setPlaying(true)
 		try {
-			await openInIINA(result.playUrl)
+			await openPlayer(result.playUrl)
 		} catch (cause) {
-			console.error('打开 IINA 失败', cause)
-			toast.add({ type: 'error', title: '打开 IINA 失败' })
+			console.error('打开播放器失败', cause)
+			toast.add({ type: 'error', title: '打开播放器失败' })
 		} finally {
 			setPlaying(false)
 		}
@@ -195,19 +195,10 @@ export function BfAdBlock() {
 							</Button>
 						</div>
 						<div className="flex gap-2">
-							{canUseIINA() ? (
-								<Button
-									onClick={() => void play()}
-									disabled={loading || playing}
-								>
-									{playing ? <Loader2 className="animate-spin" /> : <Play />}
-									{playing ? '正在打开' : '用 IINA 播放'}
-								</Button>
-							) : (
-								<p className="text-xs text-muted-foreground">
-									复制地址后交给播放器打开。
-								</p>
-							)}
+							<Button onClick={() => void play()} disabled={loading || playing}>
+								{playing ? <Loader2 className="animate-spin" /> : <Play />}
+								{playing ? '正在打开' : '播放'}
+							</Button>
 							<Button
 								variant="outline"
 								onClick={() => void analyse()}

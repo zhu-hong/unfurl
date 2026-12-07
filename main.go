@@ -123,7 +123,7 @@ func main() {
 	// The ad filter: fetch a playlist, drop its ad segments, serve the result
 	// from memory on every request. Nothing is stored between requests.
 	adblockService := adblock.New(remoteHTTP, player.New(), httpBaseURL)
-	app.RegisterService(application.NewService(service.NewPlayer(adblockService)))
+	app.RegisterService(application.NewService(service.NewPlayer(adblockService, app)))
 
 	// 订阅把详情页解析结果存在本机 JSON 文件里；下载由 HTTP 端点直接吐文件。
 	subscriptionService := subscription.New(
