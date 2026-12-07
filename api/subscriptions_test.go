@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -96,23 +97,16 @@ func (f *fakePageSource) Fetch(context.Context, string) ([]byte, *url.URL, error
 
 func subscriptionPageHTML(title string, episodes ...string) []byte {
 	var builder strings.Builder
-	builder.WriteString(`<html><head><title>` + title + `</title></head><body>`)
+	builder.WriteString(`<html><head><title>`)
+	builder.WriteString(title)
+	builder.WriteString(`</title></head><body>`)
 	builder.WriteString(`<div class="playlist wbox bfzym3u8">`)
 	for _, episode := range episodes {
 		name, rawURL, _ := strings.Cut(episode, "$")
-		builder.WriteString(`<input name="copy_bfzym3u8[]" value="` + name + `$` + rawURL + `">`)
+		fmt.Fprintf(&builder, `<input name="copy_bfzym3u8[]" value="%s$%s">`, name, rawURL)
 	}
 	builder.WriteString(`</div></body></html>`)
 	return []byte(builder.String())
-}
-
-func probePageURL(t *testing.T) *url.URL {
-	t.Helper()
-	parsed, err := url.Parse("https://example.com/detail")
-	if err != nil {
-		t.Fatalf("parse url: %v", err)
-	}
-	return parsed
 }
 
 func seedSubscription() subscription.Subscription {
