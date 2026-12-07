@@ -95,7 +95,7 @@ func refreshSubscription(deps Deps) gin.HandlerFunc {
 
 func saveSubscription(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		path, _, err := deps.Subscriptions.Download(c.Param("id"))
+		path, _, err := deps.Subscriptions.Download(c.Param("id"), requestBaseURL(c))
 		if err != nil {
 			abortWithSubscriptionError(c, err)
 			return
@@ -106,7 +106,7 @@ func saveSubscription(deps Deps) gin.HandlerFunc {
 
 func serveSubscriptionPlaylist(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		content, filename, err := deps.Subscriptions.Export(c.Param("id"))
+		content, filename, err := deps.Subscriptions.Export(c.Param("id"), requestBaseURL(c))
 		if err != nil {
 			abortWithSubscriptionError(c, err)
 			return

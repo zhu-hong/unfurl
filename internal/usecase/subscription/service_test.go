@@ -112,7 +112,7 @@ func newService(src subscription.PageSource, store subscription.Store, savers ..
 	if len(savers) > 0 {
 		saver = savers[0]
 	}
-	return subscription.New(src, store, saver, testBaseURL+"/")
+	return subscription.New(src, store, saver)
 }
 
 func oldSubscription(id, name, pageURL string, episodes ...bfzy.Episode) subscription.Subscription {
@@ -286,7 +286,7 @@ func TestExportPlainList(t *testing.T) {
 		bfzy.Episode{Name: "第二集", URL: "https://example.com/2.m3u8"})
 	store := newFakeStore(sub)
 
-	content, filename, err := newService(&fakeSource{}, store).Export("sub_1")
+	content, filename, err := newService(&fakeSource{}, store).Export("sub_1", testBaseURL)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -309,7 +309,7 @@ func TestExportPlainList(t *testing.T) {
 func TestExportSanitizesFilename(t *testing.T) {
 	sub := oldSubscription("sub_1", `a/b:c*d?e`, "https://example.com/detail/1.html",
 		bfzy.Episode{Name: "第一集", URL: "https://example.com/1.m3u8"})
-	_, filename, err := newService(&fakeSource{}, newFakeStore(sub)).Export("sub_1")
+	_, filename, err := newService(&fakeSource{}, newFakeStore(sub)).Export("sub_1", testBaseURL)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -321,7 +321,7 @@ func TestExportSanitizesFilename(t *testing.T) {
 func TestExportReplacesNewlinesInNames(t *testing.T) {
 	sub := oldSubscription("sub_1", "剧名", "https://example.com/detail/1.html",
 		bfzy.Episode{Name: "第一\n集", URL: "https://example.com/1.m3u8"})
-	content, _, err := newService(&fakeSource{}, newFakeStore(sub)).Export("sub_1")
+	content, _, err := newService(&fakeSource{}, newFakeStore(sub)).Export("sub_1", testBaseURL)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -331,7 +331,7 @@ func TestExportReplacesNewlinesInNames(t *testing.T) {
 }
 
 func TestExportMissing(t *testing.T) {
-	_, _, err := newService(&fakeSource{}, newFakeStore()).Export("nope")
+	_, _, err := newService(&fakeSource{}, newFakeStore()).Export("nope", testBaseURL)
 	if !errors.Is(err, subscription.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
@@ -342,7 +342,7 @@ func TestDownloadSavesContent(t *testing.T) {
 		bfzy.Episode{Name: "第一集", URL: "https://example.com/1.m3u8"})
 	saver := &fakeSaver{path: "/tmp/剧名.m3u"}
 
-	path, cancelled, err := newService(&fakeSource{}, newFakeStore(sub), saver).Download("sub_1")
+	path, cancelled, err := newService(&fakeSource{}, newFakeStore(sub), saver).Download("sub_1", testBaseURL)
 	if err != nil {
 		t.Fatalf("Download: %v", err)
 	}
@@ -362,7 +362,7 @@ func TestDownloadCancel(t *testing.T) {
 		bfzy.Episode{Name: "第一集", URL: "https://example.com/1.m3u8"})
 	saver := &fakeSaver{cancelled: true}
 
-	path, cancelled, err := newService(&fakeSource{}, newFakeStore(sub), saver).Download("sub_1")
+	path, cancelled, err := newService(&fakeSource{}, newFakeStore(sub), saver).Download("sub_1", testBaseURL)
 	if err != nil {
 		t.Fatalf("Download: %v", err)
 	}
@@ -376,7 +376,7 @@ func TestDownloadSaveFailure(t *testing.T) {
 		bfzy.Episode{Name: "第一集", URL: "https://example.com/1.m3u8"})
 	saver := &fakeSaver{err: errors.New("disk full")}
 
-	_, _, err := newService(&fakeSource{}, newFakeStore(sub), saver).Download("sub_1")
+	_, _, err := newService(&fakeSource{}, newFakeStore(sub), saver).Download("sub_1", testBaseURL)
 	if !errors.Is(err, subscription.ErrSaveFailed) {
 		t.Fatalf("err = %v, want ErrSaveFailed", err)
 	}

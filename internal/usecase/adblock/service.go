@@ -51,27 +51,27 @@ type Result struct {
 type Service struct {
 	source   PlaylistSource
 	launcher Launcher
-	baseURL  string
 }
 
-// New builds a Service. baseURL is the address the caller serves this API on;
-// play URLs point back at it with the source address encoded in the query.
-func New(source PlaylistSource, launcher Launcher, baseURL string) *Service {
+// New builds a Service.
+func New(source PlaylistSource, launcher Launcher) *Service {
 	return &Service{
 		source:   source,
 		launcher: launcher,
-		baseURL:  strings.TrimSuffix(baseURL, "/"),
 	}
 }
 
 // PlayURL returns the address a player opens for the given source playlist.
-func (s *Service) PlayURL(rawURL string) string {
-	return s.baseURL + "/api/bf/adblock/playlist?url=" + url.QueryEscape(rawURL)
+// baseURL is how the current caller reaches this API: the Wails window passes
+// its loopback address, a LAN client passes the address it used, so the URL
+// works from where it was requested.
+func (s *Service) PlayURL(rawURL, baseURL string) string {
+	return strings.TrimSuffix(baseURL, "/") + "/api/bf/adblock/playlist?url=" + url.QueryEscape(rawURL)
 }
 
 // Analyse filters the playlist behind rawURL and reports what it removed,
 // together with the address a player should open.
-func (s *Service) Analyse(ctx context.Context, rawURL string) (Result, error) {
+func (s *Service) Analyse(ctx context.Context, rawURL, baseURL string) (Result, error) {
 	parsed, err := parseSourceURL(rawURL)
 	if err != nil {
 		return Result{}, err
@@ -80,7 +80,7 @@ func (s *Service) Analyse(ctx context.Context, rawURL string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{PlayURL: s.PlayURL(parsed), Stats: report}, nil
+	return Result{PlayURL: s.PlayURL(parsed, baseURL), Stats: report}, nil
 }
 
 // Playlist returns the filtered playlist of rawURL.

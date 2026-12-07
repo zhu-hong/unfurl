@@ -310,19 +310,16 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 		&fakePageSource{err: errors.New("boom")},
 		newMemoryStore(),
 		&fakeSaver{},
-		"http://127.0.0.1:12138",
 	))
 	subscriptionInvalidEngine := newSubscriptionEngine(subscription.New(
 		&fakePageSource{body: []byte(`<html><body>no playlist</body></html>`), final: mustParseURL()},
 		newMemoryStore(),
 		&fakeSaver{},
-		"http://127.0.0.1:12138",
 	))
 	subscriptionSaveEngine := newSubscriptionEngine(subscription.New(
 		&fakePageSource{body: subscriptionPageHTML("某剧", "第1集$https://cdn.example.com/1.m3u8"), final: mustParseURL()},
 		newMemoryStore(seedSubscription()),
 		&fakeSaver{err: errors.New("disk full")},
-		"http://127.0.0.1:12138",
 	))
 
 	analyze := func(source string) *http.Request {

@@ -50,10 +50,6 @@ var trayTemplateIcon []byte
 // the app runs and is released on quit.
 const httpAddr = ":12138"
 
-// httpBaseURL is how the app addresses its own service. Players are handed this
-// form, so it stays loopback even though the listener accepts LAN traffic.
-const httpBaseURL = "http://127.0.0.1:12138"
-
 // playlistTimeout bounds a playlist fetch. Playlists are small; anything slower
 // is a dead source, not a slow one.
 const playlistTimeout = 15 * time.Second
@@ -122,7 +118,7 @@ func main() {
 
 	// The ad filter: fetch a playlist, drop its ad segments, serve the result
 	// from memory on every request. Nothing is stored between requests.
-	adblockService := adblock.New(remoteHTTP, player.New(), httpBaseURL)
+	adblockService := adblock.New(remoteHTTP, player.New())
 	app.RegisterService(application.NewService(service.NewPlayer(adblockService, app)))
 
 	// 订阅把详情页解析结果存在本机 JSON 文件里；下载由 HTTP 端点直接吐文件。
@@ -130,7 +126,6 @@ func main() {
 		remoteHTTP,
 		subscriptions.NewStore(subscriptionStorePath()),
 		filesaver.New(),
-		httpBaseURL,
 	)
 
 	// Start the HTTP service before the UI runs. Binding happens here rather

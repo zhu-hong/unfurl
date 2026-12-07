@@ -39,8 +39,10 @@ func mustURL(t *testing.T, raw string) *url.URL {
 	return parsed
 }
 
+const testBaseURL = "http://127.0.0.1:12138"
+
 func newService(src adblock.PlaylistSource, launcher adblock.Launcher) *adblock.Service {
-	return adblock.New(src, launcher, "http://127.0.0.1:12138")
+	return adblock.New(src, launcher)
 }
 
 const adPlaylist = "#EXTM3U\n#EXTINF:2,\n0000000.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:3,\n/video/adjump/time/1.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2,\n0000001.ts\n#EXT-X-ENDLIST\n"
@@ -50,7 +52,7 @@ func TestAnalyseFiltersPlaylist(t *testing.T) {
 		body:  []byte(adPlaylist),
 		final: mustURL(t, "https://example.com/v/index.m3u8"),
 	}
-	res, err := newService(src, &fakeLauncher{}).Analyse(context.Background(), "https://example.com/v/index.m3u8")
+	res, err := newService(src, &fakeLauncher{}).Analyse(context.Background(), "https://example.com/v/index.m3u8", testBaseURL)
 	if err != nil {
 		t.Fatalf("Analyse: %v", err)
 	}
@@ -105,7 +107,7 @@ func TestAnalyseErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := newService(tc.src, &fakeLauncher{}).Analyse(context.Background(), tc.url); !errors.Is(err, tc.want) {
+			if _, err := newService(tc.src, &fakeLauncher{}).Analyse(context.Background(), tc.url, testBaseURL); !errors.Is(err, tc.want) {
 				t.Fatalf("err = %v, want %v", err, tc.want)
 			}
 		})
@@ -134,7 +136,7 @@ func TestAnalyseFollowsMasterPlaylist(t *testing.T) {
 		master: []byte("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2500000\nhigh/index.m3u8\n"),
 		media:  []byte("#EXTM3U\n#EXTINF:2,\n0000000.ts\n#EXTINF:2,\n0000001.ts\n#EXT-X-ENDLIST\n"),
 	}
-	res, err := newService(src, &fakeLauncher{}).Analyse(context.Background(), "https://example.com/v/index.m3u8")
+	res, err := newService(src, &fakeLauncher{}).Analyse(context.Background(), "https://example.com/v/index.m3u8", testBaseURL)
 	if err != nil {
 		t.Fatalf("Analyse: %v", err)
 	}
@@ -171,7 +173,7 @@ func TestOpenPassesURLToLauncher(t *testing.T) {
 
 func TestPlayURLRoundTripsThroughURLEncoding(t *testing.T) {
 	source := "https://example.com/v/a b/index.m3u8?token=x&y=1"
-	playURL := adblock.New(&fakeSource{}, &fakeLauncher{}, "http://127.0.0.1:12138").PlayURL(source)
+	playURL := adblock.New(&fakeSource{}, &fakeLauncher{}).PlayURL(source, testBaseURL)
 
 	parsed, err := url.Parse(playURL)
 	if err != nil {

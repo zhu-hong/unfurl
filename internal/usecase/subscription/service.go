@@ -63,20 +63,17 @@ type FileSaver interface {
 
 // Service implements the subscription workflow.
 type Service struct {
-	source  PageSource
-	store   Store
-	saver   FileSaver
-	baseURL string
+	source PageSource
+	store  Store
+	saver  FileSaver
 }
 
-// New builds a Service. baseURL is the address this app serves its playlist
-// endpoint on.
-func New(source PageSource, store Store, saver FileSaver, baseURL string) *Service {
+// New builds a Service.
+func New(source PageSource, store Store, saver FileSaver) *Service {
 	return &Service{
-		source:  source,
-		store:   store,
-		saver:   saver,
-		baseURL: strings.TrimSuffix(baseURL, "/"),
+		source: source,
+		store:  store,
+		saver:  saver,
 	}
 }
 
@@ -161,7 +158,9 @@ func (s *Service) Delete(id string) error {
 }
 
 // Export renders the cached episodes as an m3u. It never fetches anything.
-func (s *Service) Export(id string) ([]byte, string, error) {
+// baseURL is how the current caller reaches this API, so every entry in the
+// file works from where it was requested.
+func (s *Service) Export(id, baseURL string) ([]byte, string, error) {
 	sub, ok, err := s.store.Get(id)
 	if err != nil {
 		return nil, "", err
@@ -169,13 +168,13 @@ func (s *Service) Export(id string) ([]byte, string, error) {
 	if !ok {
 		return nil, "", ErrNotFound
 	}
-	return []byte(s.renderM3U(sub)), sanitizeFileName(sub.Name) + ".m3u", nil
+	return []byte(s.renderM3U(sub, baseURL)), sanitizeFileName(sub.Name) + ".m3u", nil
 }
 
 // Download exports the playlist and asks the native save dialog for a path.
 // Only the Wails frontend calls this; a browser uses the HTTP playlist link.
-func (s *Service) Download(id string) (string, bool, error) {
-	content, filename, err := s.Export(id)
+func (s *Service) Download(id, baseURL string) (string, bool, error) {
+	content, filename, err := s.Export(id, baseURL)
 	if err != nil {
 		return "", false, err
 	}
@@ -213,7 +212,7 @@ func (s *Service) ensureUnique(pageURL string) error {
 	return nil
 }
 
-func (s *Service) renderM3U(sub Subscription) string {
+func (s *Service) renderM3U(sub Subscription, baseURL string) string {
 	var builder strings.Builder
 	builder.WriteString("#EXTM3U\n")
 	for _, episode := range sub.Episodes {
@@ -221,14 +220,14 @@ func (s *Service) renderM3U(sub Subscription) string {
 		builder.WriteString("#EXTINF:-1,")
 		builder.WriteString(name)
 		builder.WriteString("\n")
-		builder.WriteString(s.playURL(episode.URL))
+		builder.WriteString(s.playURL(episode.URL, baseURL))
 		builder.WriteString("\n")
 	}
 	return builder.String()
 }
 
-func (s *Service) playURL(episodeURL string) string {
-	return s.baseURL + "/api/bf/adblock/playlist?url=" + url.QueryEscape(episodeURL)
+func (s *Service) playURL(episodeURL, baseURL string) string {
+	return strings.TrimSuffix(baseURL, "/") + "/api/bf/adblock/playlist?url=" + url.QueryEscape(episodeURL)
 }
 
 func validatePageURL(rawURL string) error {

@@ -84,7 +84,6 @@ func newTestAdBlockService() *adblock.Service {
 	return adblock.New(
 		remotehttp.New(remotehttp.NewClient(15*time.Second)),
 		player.New(),
-		"http://127.0.0.1:12138",
 	)
 }
 
@@ -96,6 +95,5 @@ func newTestSubscriptionService(t *testing.T) *subscription.Service {
 		remotehttp.New(remotehttp.NewClient(15*time.Second)),
 		subscriptions.NewStore(filepath.Join(t.TempDir(), "subscriptions.json")),
 		filesaver.New(),
-		"http://127.0.0.1:12138",
 	)
 }

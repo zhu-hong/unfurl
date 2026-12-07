@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -21,7 +22,7 @@ func (s *stubLauncher) Open(string) error { return s.err }
 const adPlaylist = "#EXTM3U\n#EXTINF:2,\n0000000.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:3,\n/video/adjump/time/1.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2,\n0000001.ts\n#EXT-X-ENDLIST\n"
 
 func newTestService(source adblock.PlaylistSource, launcher adblock.Launcher) *adblock.Service {
-	return adblock.New(source, launcher, "http://127.0.0.1:12138")
+	return adblock.New(source, launcher)
 }
 
 func newTestEngine(upstream *httptest.Server, launcher adblock.Launcher) *gin.Engine {
@@ -62,7 +63,7 @@ func TestAnalyseEndpoint(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", status, raw)
 	}
-	want := "http://127.0.0.1:12138/api/bf/adblock/playlist?url=" + url.QueryEscape(upstream.URL+"/index.m3u8")
+	want := "http://example.com/api/bf/adblock/playlist?url=" + url.QueryEscape(upstream.URL+"/index.m3u8")
 	if body.PlayURL != want {
 		t.Fatalf("playUrl = %q, want %q", body.PlayURL, want)
 	}
@@ -177,6 +178,55 @@ func TestAnalyseMapsPlaylistErrors(t *testing.T) {
 			}
 			if got := decodeError(t, rec).Code; got != tc.code {
 				t.Fatalf("code = %q, want %q (body %s)", got, tc.code, rec.Body.String())
+			}
+		})
+	}
+}
+
+// 播放地址必须跟随调用方实际访问的主机：局域网设备拿到的不能是它自己的回环地址。
+func TestAnalysePlayURLUsesRequestHost(t *testing.T) {
+	upstream := newPlaylistServer(adPlaylist, http.StatusOK)
+	defer upstream.Close()
+	engine := newTestEngine(upstream, &stubLauncher{})
+
+	source := upstream.URL + "/index.m3u8"
+	cases := []struct {
+		name string
+		host string
+		tls  bool
+		want string
+	}{
+		{
+			name: "局域网",
+			host: "192.168.1.7:12138",
+			want: "http://192.168.1.7:12138/api/bf/adblock/playlist?url=" + url.QueryEscape(source),
+		},
+		{
+			name: "TLS",
+			host: "unfurl.example",
+			tls:  true,
+			want: "https://unfurl.example/api/bf/adblock/playlist?url=" + url.QueryEscape(source),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/bf/adblock/analyze?url="+url.QueryEscape(source), nil)
+			req.Host = tc.host
+			if tc.tls {
+				req.TLS = &tls.ConnectionState{}
+			}
+			rec := httptest.NewRecorder()
+			engine.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+			}
+			var body analyseResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if body.PlayURL != tc.want {
+				t.Fatalf("playUrl = %q, want %q", body.PlayURL, tc.want)
 			}
 		})
 	}

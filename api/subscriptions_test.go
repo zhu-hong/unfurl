@@ -138,7 +138,6 @@ func newTestSubscriptionService() *subscription.Service {
 		},
 		newMemoryStore(seedSubscription()),
 		&fakeSaver{path: "/tmp/某剧.m3u"},
-		"http://127.0.0.1:12138",
 	)
 }
 
@@ -244,7 +243,6 @@ func TestCreateInvalidPage(t *testing.T) {
 		&fakePageSource{body: []byte(`<html><body>no playlist</body></html>`), final: mustParseURL()},
 		newMemoryStore(),
 		&fakeSaver{},
-		"http://127.0.0.1:12138",
 	)
 	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/bf/subscriptions", `{"url":"https://example.com/new"}`)
 
@@ -261,7 +259,6 @@ func TestCreateUpstreamError(t *testing.T) {
 		&fakePageSource{err: errors.New("boom")},
 		newMemoryStore(),
 		&fakeSaver{},
-		"http://127.0.0.1:12138",
 	)
 	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/bf/subscriptions", `{"url":"https://example.com/new"}`)
 
@@ -310,7 +307,6 @@ func TestRefreshSubscription(t *testing.T) {
 		},
 		newMemoryStore(seedSubscription()),
 		&fakeSaver{},
-		"http://127.0.0.1:12138",
 	)
 	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/bf/subscriptions/probe/refresh", "")
 
@@ -338,9 +334,9 @@ func TestPlaylistFile(t *testing.T) {
 	}
 	want := "#EXTM3U\n" +
 		"#EXTINF:-1,第1集\n" +
-		"http://127.0.0.1:12138/api/bf/adblock/playlist?url=https%3A%2F%2Fcdn.example.com%2F1.m3u8\n" +
+		"http://example.com/api/bf/adblock/playlist?url=https%3A%2F%2Fcdn.example.com%2F1.m3u8\n" +
 		"#EXTINF:-1,第2集\n" +
-		"http://127.0.0.1:12138/api/bf/adblock/playlist?url=https%3A%2F%2Fcdn.example.com%2F2.m3u8\n"
+		"http://example.com/api/bf/adblock/playlist?url=https%3A%2F%2Fcdn.example.com%2F2.m3u8\n"
 	if rec.Body.String() != want {
 		t.Fatalf("body = %q, want %q", rec.Body.String(), want)
 	}
@@ -363,7 +359,6 @@ func TestListStorageError(t *testing.T) {
 		&fakePageSource{body: subscriptionPageHTML("某剧", "第1集$https://cdn.example.com/1.m3u8"), final: mustParseURL()},
 		&memoryStore{err: errors.New("boom")},
 		&fakeSaver{},
-		"http://127.0.0.1:12138",
 	)
 	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodGet, "/api/bf/subscriptions", "")
 
@@ -390,7 +385,6 @@ func TestCreateUpstream403(t *testing.T) {
 		remotehttp.New(upstream.Client()),
 		newMemoryStore(),
 		&fakeSaver{},
-		"http://127.0.0.1:12138",
 	)
 	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/bf/subscriptions", `{"url":"`+upstream.URL+`"}`)
 
@@ -423,7 +417,6 @@ func TestSaveCancel(t *testing.T) {
 		&fakePageSource{body: subscriptionPageHTML("某剧", "第1集$https://cdn.example.com/1.m3u8"), final: mustParseURL()},
 		newMemoryStore(seedSubscription()),
 		&fakeSaver{cancelled: true},
-		"http://127.0.0.1:12138",
 	)
 	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/bf/subscriptions/probe/save", "")
 
@@ -444,7 +437,6 @@ func TestSaveFailed(t *testing.T) {
 		&fakePageSource{body: subscriptionPageHTML("某剧", "第1集$https://cdn.example.com/1.m3u8"), final: mustParseURL()},
 		newMemoryStore(seedSubscription()),
 		&fakeSaver{err: errors.New("disk full")},
-		"http://127.0.0.1:12138",
 	)
 	rec := doJSON(t, newSubscriptionEngine(svc), http.MethodPost, "/api/bf/subscriptions/probe/save", "")
 
@@ -481,5 +473,26 @@ func TestPlaylistInline(t *testing.T) {
 	}
 	if got := rec.Header().Get("Content-Type"); got != "audio/x-mpegurl" {
 		t.Fatalf("content-type = %q", got)
+	}
+}
+
+// 导出的 m3u 里每条地址都要用调用方访问本服务的主机，局域网设备下载后才能直接播。
+func TestSubscriptionPlaylistUsesRequestHost(t *testing.T) {
+	engine := newSubscriptionEngine(newTestSubscriptionService())
+	req := httptest.NewRequest(http.MethodGet, "/api/bf/subscriptions/probe/playlist.m3u", nil)
+	req.Host = "192.168.1.7:12138"
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	want := "#EXTM3U\n" +
+		"#EXTINF:-1,第1集\n" +
+		"http://192.168.1.7:12138/api/bf/adblock/playlist?url=https%3A%2F%2Fcdn.example.com%2F1.m3u8\n" +
+		"#EXTINF:-1,第2集\n" +
+		"http://192.168.1.7:12138/api/bf/adblock/playlist?url=https%3A%2F%2Fcdn.example.com%2F2.m3u8\n"
+	if rec.Body.String() != want {
+		t.Fatalf("body = %q, want %q", rec.Body.String(), want)
 	}
 }

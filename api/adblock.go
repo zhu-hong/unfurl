@@ -44,7 +44,7 @@ func registerAdBlockRoutes(engine *gin.Engine, deps Deps) {
 // analysePlaylist reports what filtering would remove and the URL to play.
 func analysePlaylist(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		result, err := deps.AdBlock.Analyse(c.Request.Context(), c.Query("url"))
+		result, err := deps.AdBlock.Analyse(c.Request.Context(), c.Query("url"), requestBaseURL(c))
 		if err != nil {
 			abortWithUsecaseError(c, err)
 			return
