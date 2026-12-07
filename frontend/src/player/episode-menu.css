@@ -41,6 +41,60 @@
 	--media-menu-width: min(18rem, 70vw);
 }
 
+/* 输入框和提示固定，只有列表滚动；否则搜索框会跟着几百集一起滚走。 */
+.unfurl-episode-menu .media-menu-content {
+	overflow: hidden;
+}
+
+.unfurl-episode-search {
+	flex: none;
+	width: 100%;
+	height: calc(var(--media-spacing, 4px) * 8);
+	padding-inline: calc(var(--media-spacing, 4px) * 2);
+	color: var(--media-foreground, #fff);
+	font: inherit;
+	font-size: 0.8125rem;
+	line-height: 1;
+	background: var(--media-muted, rgba(255, 255, 255, 0.15));
+	border: 0;
+	border-radius: var(--media-control-radius, 6px);
+	outline: 2px solid transparent;
+	outline-offset: -2px;
+	appearance: none;
+}
+
+.unfurl-episode-search::placeholder {
+	color: var(--media-muted-foreground, rgba(255, 255, 255, 0.65));
+}
+
+.unfurl-episode-search:focus-visible {
+	outline-color: var(--media-ring, #fff);
+}
+
+.unfurl-episode-search::-webkit-search-cancel-button {
+	appearance: none;
+}
+
+.unfurl-episode-hint {
+	flex: none;
+	margin: 0;
+	padding-inline: calc(var(--media-spacing, 4px) * 2);
+	color: var(--media-muted-foreground, rgba(255, 255, 255, 0.65));
+	font-size: 0.6875rem;
+	line-height: 1.4;
+	text-align: center;
+}
+
+.unfurl-episode-list {
+	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--media-spacing, 4px) * 0.5);
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
 .unfurl-episode-item {
 	gap: calc(var(--media-spacing, 4px) * 1.5);
 }

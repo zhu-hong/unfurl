@@ -37,11 +37,9 @@ class PlayerTitleBarElement extends HTMLElement {
 	#bar!: HTMLElement
 	#maxButton!: HTMLButtonElement
 	#pinButton!: HTMLButtonElement
-	#buttons: HTMLButtonElement[] = []
 	#window: RuntimeWindow | null = null
 	#unsubscribe: Array<() => void> = []
 	#resizeTimer: number | null = null
-	#pinned = false
 	#started = false
 	#controlsVisible = false
 	#hovered = false
@@ -75,7 +73,6 @@ class PlayerTitleBarElement extends HTMLElement {
 	#render() {
 		this.innerHTML = `
 			<div class="unfurl-titlebar">
-				<div class="unfurl-titlebar-drag"></div>
 				<div class="unfurl-titlebar-buttons">
 					<button type="button" class="unfurl-titlebar-button unfurl-titlebar-pin" data-action="pin" aria-label="置顶" aria-pressed="false" disabled>
 						${icon('<path d="M9 3h6l-.8 6.2 3.3 3.3V15H6.5v-2.5l3.3-3.3L9 3Z"/><path d="M12 15v6"/>')}
@@ -101,9 +98,6 @@ class PlayerTitleBarElement extends HTMLElement {
 		this.#pinButton = this.querySelector<HTMLButtonElement>(
 			'.unfurl-titlebar-pin',
 		)!
-		this.#buttons = [
-			...this.querySelectorAll<HTMLButtonElement>('.unfurl-titlebar-button'),
-		]
 	}
 
 	#bind() {
@@ -116,7 +110,7 @@ class PlayerTitleBarElement extends HTMLElement {
 
 	#onBarEnter = () => {
 		this.#hovered = true
-		this.#show()
+		this.#applyVisibility()
 	}
 
 	#onBarLeave = () => {
@@ -129,7 +123,7 @@ class PlayerTitleBarElement extends HTMLElement {
 		// 只认键盘焦点。Windows 上鼠标点按钮也会聚焦，不能让标题栏一直显示。
 		if (!target?.matches(':focus-visible')) return
 		this.#focused = true
-		this.#show()
+		this.#applyVisibility()
 	}
 
 	#onFocusOut = () => {
@@ -146,26 +140,9 @@ class PlayerTitleBarElement extends HTMLElement {
 	}
 
 	#applyVisibility() {
-		if (
-			!this.#started ||
-			this.#controlsVisible ||
-			this.#hovered ||
-			this.#focused
-		) {
-			this.#show()
-			return
-		}
-		this.#hide()
-	}
-
-	#show() {
-		if (!this.#bar.hasAttribute('data-hidden')) return
-		this.#bar.removeAttribute('data-hidden')
-	}
-
-	#hide() {
-		if (this.#bar.hasAttribute('data-hidden')) return
-		this.#bar.setAttribute('data-hidden', '')
+		const visible =
+			!this.#started || this.#controlsVisible || this.#hovered || this.#focused
+		this.#bar.toggleAttribute('data-hidden', !visible)
 	}
 
 	async #initV10Sync() {
@@ -201,19 +178,23 @@ class PlayerTitleBarElement extends HTMLElement {
 		try {
 			const { Events, Window } = await import('@wailsio/runtime')
 			this.#window = Window
-			for (const button of this.#buttons) button.disabled = false
+			for (const button of this.querySelectorAll<HTMLButtonElement>(
+				'button[data-action]',
+			)) {
+				button.disabled = false
+			}
 			await this.#syncMaximised()
-			this.#unsubscribe.push(
-				Events.On('common:WindowMaximise', () => {
-					void this.#syncMaximised()
-				}),
-				Events.On('common:WindowUnMaximise', () => {
-					void this.#syncMaximised()
-				}),
-				Events.On('common:WindowRestore', () => {
-					void this.#syncMaximised()
-				}),
-			)
+			for (const eventName of [
+				'common:WindowMaximise',
+				'common:WindowUnMaximise',
+				'common:WindowRestore',
+			]) {
+				this.#unsubscribe.push(
+					Events.On(eventName, () => {
+						void this.#syncMaximised()
+					}),
+				)
+			}
 		} catch (error) {
 			console.error('初始化播放器标题栏失败', error)
 		}
@@ -246,13 +227,10 @@ class PlayerTitleBarElement extends HTMLElement {
 
 		switch (button.dataset.action) {
 			case 'pin': {
-				this.#pinned = !this.#pinned
-				this.#pinButton.setAttribute('aria-pressed', String(this.#pinned))
-				this.#pinButton.setAttribute(
-					'aria-label',
-					this.#pinned ? '取消置顶' : '置顶',
-				)
-				this.#run(windowApi.SetAlwaysOnTop(this.#pinned), '切换窗口置顶失败')
+				const pinned = this.#pinButton.getAttribute('aria-pressed') !== 'true'
+				this.#pinButton.setAttribute('aria-pressed', String(pinned))
+				this.#pinButton.setAttribute('aria-label', pinned ? '取消置顶' : '置顶')
+				this.#run(windowApi.SetAlwaysOnTop(pinned), '切换窗口置顶失败')
 				break
 			}
 			case 'minimise':

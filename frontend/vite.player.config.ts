@@ -26,6 +26,10 @@ function stripVideojsLocaleLoaders(): Plugin {
 export default defineConfig({
 	base: './',
 	plugins: [stripVideojsLocaleLoaders()],
+	resolve: {
+		// 不要字幕和备用音轨，用 hls.js 的 light 构建，体积约为完整版的三分之二。
+		alias: [{ find: /^hls\.js$/, replacement: 'hls.js/light' }],
+	},
 	input: {
 		player: fileURLToPath(new URL('./player.html', import.meta.url)),
 	},

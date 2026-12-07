@@ -2,14 +2,27 @@ import './zh-cn'
 import '@videojs/html/video/player'
 import '@videojs/html/video/neutral-skin'
 import '@videojs/html/media/hlsjs-video'
-import episodeMenuStyles from './episode-menu.css?inline'
+import { mountEpisodeMenu } from './episode-menu'
+import { type Episode, resolveSource } from './playlist'
+import { injectShadowStyle } from './shadow-style'
 import './title-bar'
 import './player.css'
 
-/** 播放列表里的一条可播放记录。 */
-interface Episode {
-	name: string
-	url: string
+interface HlsErrorData {
+	type?: string
+	details?: string
+	fatal?: boolean
+	reason?: string
+	url?: string
+	response?: { code?: number; url?: string; text?: string }
+	frag?: { url?: string }
+	level?: { url?: string }
+	error?: { message?: string; name?: string }
+}
+
+interface PlaybackError extends MediaError {
+	context?: string
+	data?: HlsErrorData
 }
 
 /**
@@ -21,25 +34,79 @@ interface HlsVideo extends HTMLElement {
 		src: string
 		type: 'application/vnd.apple.mpegurl'
 		preferPlayback: 'mse'
+		engine: {
+			hlsJs: {
+				subtitleDisplay: boolean
+				enableWebVTT: boolean
+				enableIMSC1: boolean
+				enableCEA708Captions: boolean
+			}
+		}
 	} | null
 	videoWidth: number
 	videoHeight: number
-	error: MediaError | null
+	error: PlaybackError | null
 	play(): Promise<void>
 }
 
-interface EpisodeMenu {
-	setCurrent(index: number): void
+const LAST_EPISODE_PREFIX = 'unfurl.player.last:'
+
+// 不走字幕：hls.js 不再解析 WebVTT / IMSC1 / CEA-708，UI 也不会出现字幕入口。
+const SUBTITLE_OFF = {
+	subtitleDisplay: false,
+	enableWebVTT: false,
+	enableIMSC1: false,
+	enableCEA708Captions: false,
 }
 
-const LAST_EPISODE_PREFIX = 'unfurl.player.last:'
-const EPISODE_MENU_ID = 'unfurl-episode-menu'
-const EPISODE_TRIGGER_ID = 'unfurl-episode-trigger'
+const MEDIA_ERROR_CODES: Record<number, string> = {
+	1: 'MEDIA_ERR_ABORTED',
+	2: 'MEDIA_ERR_NETWORK',
+	3: 'MEDIA_ERR_DECODE',
+	4: 'MEDIA_ERR_SRC_NOT_SUPPORTED',
+	5: 'MEDIA_ERR_ENCRYPTED',
+	100: 'MEDIA_ERR_CUSTOM',
+}
+
+const MEDIA_ERROR_LABELS: Record<number, string> = {
+	1: '播放中止',
+	2: '网络错误',
+	3: '解码失败',
+	4: '格式不支持',
+	5: '解密失败',
+	100: '播放失败',
+}
+
+const HLS_DETAIL_LABELS: Record<string, string> = {
+	manifestLoadError: '清单加载失败',
+	manifestLoadTimeOut: '清单加载超时',
+	manifestParsingError: '清单解析失败',
+	levelLoadError: '码率清单加载失败',
+	levelLoadTimeOut: '码率清单加载超时',
+	levelParsingError: '码率清单解析失败',
+	fragLoadError: '分片加载失败',
+	fragLoadTimeOut: '分片加载超时',
+	fragParsingError: '分片解析失败',
+	bufferAppendError: '缓冲写入失败',
+	bufferAddCodecError: '编码不支持',
+	bufferIncompatibleCodecsError: '编码不兼容',
+	bufferStalledError: '缓冲卡住',
+	audioTrackLoadError: '音轨加载失败',
+	subtitleTrackLoadError: '字幕加载失败',
+	keyLoadError: '密钥加载失败',
+	keySystemError: 'DRM 错误',
+	mediaError: '媒体错误',
+	networkError: '网络错误',
+	otherError: '其他错误',
+}
 
 let playbackRequest = 0
+let currentEpisodeURL = ''
 let metadataPlayHandler: (() => void) | null = null
 let lastFittedWidth = 0
 let lastFittedHeight = 0
+let fitting = false
+let windowCentered = false
 
 function mustQuery<T extends Element>(selector: string): T {
 	const element = document.querySelector<T>(selector)
@@ -51,52 +118,77 @@ const video = mustQuery<HlsVideo>('hlsjs-video')
 const app = mustQuery<HTMLElement>('#app')
 const notice = mustQuery<HTMLElement>('#notice')
 const noticeText = mustQuery<HTMLElement>('#notice .notice-text')
+const noticeDetail = mustQuery<HTMLElement>('#notice .notice-detail')
+const noticeRetry = mustQuery<HTMLButtonElement>('#notice-retry')
 
 let wailsRuntime: Promise<typeof import('@wailsio/runtime')> | undefined
+let retryAction: (() => void) | null = null
 
-function showNotice(message: string, state: 'loading' | 'error' = 'loading') {
+function showNotice(
+	message: string,
+	state: 'loading' | 'error' = 'loading',
+	detail = '',
+	retry?: () => void,
+) {
 	noticeText.textContent = message
+	noticeDetail.textContent = detail
+	noticeDetail.hidden = detail === ''
+	retryAction = retry ?? null
+	noticeRetry.hidden = !retry
 	notice.dataset.state = state
 	notice.hidden = false
 }
 
 function hideNotice() {
 	notice.hidden = true
+	noticeRetry.hidden = true
 }
 
-/** 解析订阅导出的扩展 m3u，忽略不认识的标签。 */
-function parseEpisodes(text: string, base: URL): Episode[] {
-	const episodes: Episode[] = []
-	let pendingName = ''
+noticeRetry.addEventListener('click', () => {
+	const action = retryAction
+	if (!action) return
+	retryAction = null
+	showNotice('正在加载…')
+	action()
+})
 
-	for (const rawLine of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
-		const line = rawLine.trim()
-		if (!line) continue
-
-		if (line.startsWith('#EXTINF:')) {
-			const comma = line.indexOf(',')
-			pendingName = comma >= 0 ? line.slice(comma + 1).trim() : ''
-			continue
+/** 把 MediaError / hls.js 错误翻成能定位问题的一行摘要加技术细节。 */
+function describePlaybackError(
+	error: PlaybackError | null,
+	sourceURL: string,
+): { message: string; detail: string } {
+	if (!error) {
+		return {
+			message: '播放失败',
+			detail: sourceURL ? `播放地址：${sourceURL}` : '',
 		}
-		if (line.startsWith('#')) continue
-
-		let url: string
-		try {
-			url = new URL(line, base).toString()
-		} catch (error) {
-			console.warn('忽略无法解析的选集地址', line, error)
-			continue
-		}
-
-		episodes.push({ name: pendingName || `第 ${episodes.length + 1} 集`, url })
-		pendingName = ''
 	}
 
-	return episodes
-}
+	const data = error.data
+	const details = data?.details ?? error.context ?? ''
+	const label =
+		HLS_DETAIL_LABELS[details] ?? MEDIA_ERROR_LABELS[error.code] ?? '未知错误'
+	const status = data?.response?.code
+	const codeName = MEDIA_ERROR_CODES[error.code] ?? `MEDIA_ERR_${error.code}`
+	const url =
+		data?.url ??
+		data?.response?.url ??
+		data?.frag?.url ??
+		data?.level?.url ??
+		sourceURL
+	const reason = data?.error?.message ?? (data ? '' : error.message) ?? ''
+	const technical = [codeName, data?.type, details].filter(Boolean).join(' · ')
 
-function isPlaylistURL(url: URL): boolean {
-	return url.pathname.toLowerCase().endsWith('.m3u')
+	return {
+		message: `播放失败：${label}${status ? `（HTTP ${status}）` : ''}`,
+		detail: [
+			technical,
+			url ? `地址：${url}` : '',
+			reason && reason !== String(status) ? `原因：${reason}` : '',
+		]
+			.filter(Boolean)
+			.join('\n'),
+	}
 }
 
 function readLastEpisode(playlistURL: string): string | null {
@@ -117,7 +209,11 @@ function writeLastEpisode(playlistURL: string, episodeURL: string) {
 }
 
 /** 切换 source 并尝试播放；自动播放被浏览器拦截时保留中央播放按钮。 */
-function playEpisode(episodeURL: string) {
+function playEpisode(episodeURL: string, force = false) {
+	currentEpisodeURL = episodeURL
+	// 重试同一地址时先清空 source，否则 v10 会认为结构相同而跳过重新加载。
+	if (force) video.source = null
+
 	const request = ++playbackRequest
 	const attempt = () => {
 		if (request !== playbackRequest) return
@@ -129,6 +225,18 @@ function playEpisode(episodeURL: string) {
 				return
 			}
 			console.error('播放失败', error)
+			if (video.error) return
+
+			const reason =
+				error instanceof Error
+					? `${error.name}: ${error.message}`
+					: String(error)
+			showNotice(
+				'播放失败：无法开始播放',
+				'error',
+				`地址：${episodeURL}\n原因：${reason}`,
+				() => playEpisode(episodeURL, true),
+			)
 		})
 	}
 
@@ -143,20 +251,23 @@ function playEpisode(episodeURL: string) {
 		src: episodeURL,
 		type: 'application/vnd.apple.mpegurl',
 		preferPlayback: 'mse',
+		engine: { hlsJs: SUBTITLE_OFF },
 	}
 
 	attempt()
 }
 
-/** 皮肤内部是 open shadow root，注入样式去掉画中画和投屏按钮。 */
+/** 皮肤内部是 open shadow root，注入样式去掉画中画、投屏和字幕入口。 */
 function hideExtraControls(root: ShadowRoot) {
-	if (root.querySelector('style[data-hide-controls]')) return
-
-	const style = document.createElement('style')
-	style.dataset.hideControls = ''
-	style.textContent =
-		'media-pip-button, media-cast-button { display: none !important; }'
-	root.append(style)
+	injectShadowStyle(
+		root,
+		'data-hide-controls',
+		[
+			'media-pip-button, media-cast-button, media-captions-button { display: none !important; }',
+			// 设置菜单里的字幕入口也去掉，避免留下一个空的字幕页。
+			'media-menu-item:has(media-text[token="menu.captions"]) { display: none !important; }',
+		].join('\n'),
+	)
 }
 
 function loadWailsRuntime() {
@@ -178,12 +289,11 @@ async function mountNativeFullscreenButton(root: ShadowRoot) {
 		return
 	}
 
-	if (!root.querySelector('style[data-wails-fullscreen]')) {
-		const style = document.createElement('style')
-		style.dataset.wailsFullscreen = ''
-		style.textContent = 'media-fullscreen-button { display: none !important; }'
-		root.append(style)
-	}
+	injectShadowStyle(
+		root,
+		'data-wails-fullscreen',
+		'media-fullscreen-button { display: none !important; }',
+	)
 
 	trailing.querySelector('.unfurl-wails-fullscreen-button')?.remove()
 
@@ -238,13 +348,15 @@ async function mountNativeFullscreenButton(root: ShadowRoot) {
 
 /** 视频尺寸可用后把窗口调整到视频大小，超出屏幕时按比例缩到 90%。 */
 async function fitWindowToVideo() {
-	if (!hasWails) return
+	// loadeddata / canplay / resize 会挨得很近，没有这个锁会重复 SetSize。
+	if (!hasWails || fitting) return
 
 	const width = video.videoWidth
 	const height = video.videoHeight
 	if (!width || !height) return
 	if (width === lastFittedWidth && height === lastFittedHeight) return
 
+	fitting = true
 	try {
 		const { Window } = await loadWailsRuntime()
 		if (await Window.IsMaximised()) return
@@ -256,100 +368,19 @@ async function fitWindowToVideo() {
 		const targetHeight = Math.max(270, Math.round(height * scale))
 
 		await Window.SetSize(targetWidth, targetHeight)
-		await Window.Center()
 		lastFittedWidth = width
 		lastFittedHeight = height
+
+		// 只在第一次适配时居中；用户拖过窗口后，换集不该再跳回屏幕中间。
+		if (!windowCentered) {
+			await Window.Center()
+			windowCentered = true
+		}
 	} catch (error) {
 		console.error('调整播放器窗口尺寸失败', error)
+	} finally {
+		fitting = false
 	}
-}
-
-/**
- * 在 Neutral 的控制条右侧挂一个 v10 media-menu。按钮显示本集名称，
- * 菜单和设置弹层使用同一套组件与皮肤样式。
- */
-function mountEpisodeMenu(
-	root: ShadowRoot,
-	episodes: Episode[],
-	initialIndex: number,
-	onSelect: (index: number) => void,
-): EpisodeMenu | null {
-	const controlsEnd = root.querySelector<HTMLElement>('.video-controls-end')
-	if (!controlsEnd) {
-		console.warn('找不到播放器控制条，选集菜单未挂载')
-		return null
-	}
-
-	root.querySelector(`#${EPISODE_TRIGGER_ID}`)?.remove()
-	root.querySelector(`#${EPISODE_MENU_ID}`)?.remove()
-
-	if (!root.querySelector('style[data-episode-menu]')) {
-		const style = document.createElement('style')
-		style.dataset.episodeMenu = ''
-		style.textContent = episodeMenuStyles
-		root.append(style)
-	}
-
-	const trigger = document.createElement('button')
-	trigger.type = 'button'
-	trigger.id = EPISODE_TRIGGER_ID
-	trigger.className = 'unfurl-episode-trigger'
-	trigger.setAttribute('commandfor', EPISODE_MENU_ID)
-	trigger.setAttribute('aria-haspopup', 'menu')
-
-	const triggerLabel = document.createElement('span')
-	triggerLabel.className = 'unfurl-episode-label'
-	trigger.append(triggerLabel)
-
-	const menu = document.createElement('media-menu')
-	menu.id = EPISODE_MENU_ID
-	menu.className =
-		'media-popup media-popup-surface media-menu-popup media-menu-resizable-popup unfurl-episode-menu'
-	menu.setAttribute('side', 'top')
-	menu.setAttribute('align', 'end')
-
-	const content = document.createElement('media-menu-content')
-	content.className = 'media-menu-content'
-
-	const items = episodes.map((episode, index) => {
-		const item = document.createElement('media-menu-item')
-		item.className =
-			'media-menu-item media-menu-trigger-item unfurl-episode-item'
-		item.title = episode.name
-
-		const name = document.createElement('span')
-		name.className = 'unfurl-episode-name'
-		name.textContent = episode.name
-
-		const check = document.createElement('media-icon')
-		check.setAttribute('family', 'neutral')
-		check.setAttribute('name', 'check')
-		check.className = 'media-menu-radio-item-icon unfurl-episode-check'
-
-		item.append(name, check)
-		item.addEventListener('click', () => onSelect(index))
-		content.append(item)
-		return item
-	})
-
-	menu.append(content)
-	// 放到进度条右侧、设置按钮左侧。
-	controlsEnd.prepend(menu)
-	controlsEnd.prepend(trigger)
-
-	const setCurrent = (index: number) => {
-		const episode = episodes[index]
-		if (!episode) return
-		triggerLabel.textContent = episode.name
-		trigger.title = episode.name
-		for (const [itemIndex, item] of items.entries()) {
-			if (itemIndex === index) item.setAttribute('aria-current', 'true')
-			else item.removeAttribute('aria-current')
-		}
-	}
-
-	setCurrent(initialIndex)
-	return { setCurrent }
 }
 
 function setupEpisodes(
@@ -362,7 +393,7 @@ function setupEpisodes(
 	)
 	if (currentIndex < 0) currentIndex = 0
 
-	let menu: EpisodeMenu | null = null
+	let menu: ReturnType<typeof mountEpisodeMenu> = null
 
 	const choose = (index: number) => {
 		const episode = episodes[index]
@@ -377,46 +408,6 @@ function setupEpisodes(
 	}
 
 	choose(currentIndex)
-}
-
-async function resolveSource(rawURL: string): Promise<{
-	playlistURL: string
-	episodes?: Episode[]
-}> {
-	let url: URL
-	try {
-		url = new URL(rawURL, location.href)
-	} catch (error) {
-		throw new Error('播放地址无效', { cause: error })
-	}
-
-	if (!isPlaylistURL(url)) {
-		return { playlistURL: url.toString() }
-	}
-
-	let response: Response
-	try {
-		response = await fetch(url)
-	} catch (error) {
-		throw new Error('播放列表请求失败，请检查网络或地址', { cause: error })
-	}
-
-	if (!response.ok) {
-		throw new Error(`播放列表请求失败（HTTP ${response.status}）`)
-	}
-
-	const text = await response.text()
-
-	// 有些服务把 HLS 清单挂在 .m3u 路径下，按清单直接播放。
-	if (/#EXT-X-/.test(text)) {
-		return { playlistURL: url.toString() }
-	}
-
-	const episodes = parseEpisodes(text, url)
-	if (episodes.length === 0) {
-		throw new Error('播放列表里没有可播放的条目')
-	}
-	return { playlistURL: url.toString(), episodes }
 }
 
 async function main() {
@@ -444,14 +435,23 @@ async function main() {
 		})
 	}
 
-	video.addEventListener('error', () => {
-		console.error('播放器加载失败', video.error)
-		showNotice('播放失败', 'error')
+	video.addEventListener('error', (event) => {
+		const error =
+			video.error ?? ((event as ErrorEvent).error as PlaybackError | null)
+		console.error('播放器加载失败', error, event)
+		const { message, detail } = describePlaybackError(
+			error,
+			video.source?.src ?? '',
+		)
+		showNotice(message, 'error', detail, () => {
+			if (currentEpisodeURL) playEpisode(currentEpisodeURL, true)
+			else window.location.reload()
+		})
 	})
 
 	const rawURL = new URLSearchParams(location.search).get('url')?.trim() ?? ''
 	if (!rawURL) {
-		showNotice('缺少播放地址', 'error')
+		showNotice('缺少播放地址', 'error', '页面地址没有 ?url= 参数')
 		return
 	}
 
@@ -467,9 +467,18 @@ async function main() {
 		}
 	} catch (error) {
 		console.error('加载播放列表失败', error)
+		const message = error instanceof Error ? error.message : '播放列表加载失败'
+		const cause =
+			error instanceof Error && error.cause instanceof Error
+				? error.cause.message
+				: ''
 		showNotice(
-			error instanceof Error ? error.message : '播放列表加载失败',
+			message,
 			'error',
+			[cause ? `原因：${cause}` : '', `播放地址：${rawURL}`]
+				.filter(Boolean)
+				.join('\n'),
+			() => window.location.reload(),
 		)
 	}
 }

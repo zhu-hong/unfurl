@@ -1,13 +1,18 @@
 import { isWailsMac } from './platform'
 
+type PlayerService =
+	typeof import('../../bindings/local/unfurl/internal/service/playerservice')
+
 // 动态 import binding，浏览器里不加载 Wails runtime。
+function loadPlayerService(): Promise<PlayerService> {
+	return import('../../bindings/local/unfurl/internal/service/playerservice')
+}
+
 export async function openInIINA(url: string): Promise<void> {
 	if (!hasWails) {
 		throw new Error('IINA 只在 Unfurl 窗口里可用')
 	}
-	const { OpenInIINA } = await import(
-		'../../bindings/local/unfurl/internal/service/playerservice'
-	)
+	const { OpenInIINA } = await loadPlayerService()
 	await OpenInIINA(url)
 }
 
@@ -15,9 +20,7 @@ async function openPlayerWindow(url: string): Promise<void> {
 	if (!hasWails) {
 		throw new Error('带窗口的播放器只在 Unfurl 窗口里可用')
 	}
-	const { OpenPlayerWindow } = await import(
-		'../../bindings/local/unfurl/internal/service/playerservice'
-	)
+	const { OpenPlayerWindow } = await loadPlayerService()
 	await OpenPlayerWindow(url)
 }
 

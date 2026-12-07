@@ -6,7 +6,6 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 	<meta name="color-scheme" content="dark" />
 	<title>播放器</title>
-	<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 	<style>
 		html,
 		body {
@@ -29,6 +28,8 @@
 		<p id="notice" role="status" aria-live="polite" data-state="loading">
 			<span class="notice-spinner" aria-hidden="true"></span>
 			<span class="notice-text">正在加载…</span>
+			<span class="notice-detail" hidden></span>
+			<button id="notice-retry" type="button" hidden>重试</button>
 		</p>
 
 		<video-player>

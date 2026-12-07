@@ -1,15 +1,3 @@
-:root {
-	color-scheme: dark;
-}
-
-html,
-body {
-	margin: 0;
-	height: 100%;
-	background: #000;
-	overflow: hidden;
-}
-
 #app {
 	position: fixed;
 	inset: 0;
@@ -56,6 +44,59 @@ video-neutral-skin {
 }
 
 #notice[hidden] {
+	display: none;
+}
+
+/* 出错时允许选中和滚动，长地址、HTTP 状态才能被看到和复制。 */
+#notice[data-state="error"] {
+	justify-content: safe center;
+	overflow-y: auto;
+	pointer-events: auto;
+	user-select: text;
+	-webkit-user-select: text;
+}
+
+.notice-detail {
+	max-width: min(46rem, 90vw);
+	color: #a3a3a3;
+	font:
+		400 12px / 1.6 ui-monospace,
+		SFMono-Regular,
+		Menlo,
+		Consolas,
+		monospace;
+	text-align: start;
+	text-shadow: none;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.notice-detail[hidden] {
+	display: none;
+}
+
+#notice-retry {
+	margin-top: 4px;
+	padding: 6px 16px;
+	color: #fff;
+	font: inherit;
+	font-size: 13px;
+	background: rgba(255, 255, 255, 0.14);
+	border: 1px solid rgba(255, 255, 255, 0.22);
+	border-radius: 6px;
+	cursor: pointer;
+}
+
+#notice-retry:hover {
+	background: rgba(255, 255, 255, 0.24);
+}
+
+#notice-retry:focus-visible {
+	outline: 2px solid #fff;
+	outline-offset: 2px;
+}
+
+#notice-retry[hidden] {
 	display: none;
 }
 
