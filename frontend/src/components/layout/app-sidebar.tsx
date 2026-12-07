@@ -17,6 +17,7 @@ import {
 	useSidebar,
 } from '@/components/ui/sidebar'
 import { toast } from '@/components/ui/toast'
+import { isWailsMac } from '@/lib/platform'
 import { toolGroups, tools } from '@/tools/registry'
 
 async function openExternal(url: string) {
@@ -29,9 +30,6 @@ async function openExternal(url: string) {
 	}
 }
 
-const isMac =
-	typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac')
-
 type AppSidebarProps = {
 	onOpenSettings: () => void
 	onResizeStart: (event: ReactPointerEvent) => void
@@ -43,25 +41,26 @@ export function AppSidebar({ onOpenSettings, onResizeStart }: AppSidebarProps) {
 	})
 	const { isMobile, setOpenMobile } = useSidebar()
 
-	const showHeader = !(hasWails && !isMac)
-
 	return (
 		<Sidebar collapsible="offcanvas">
-			{showHeader && (
-				<SidebarHeader className={cn(hasWails && isMac && 'pt-[50px]')}>
-					<div className="flex items-center gap-2 [--wails-draggable:drag]">
-						<img
-							src={appIcon}
-							alt=""
-							width={32}
-							height={32}
-							className="size-8 shrink-0"
-							draggable={false}
-						/>
-						<span className="text-sm font-semibold">Unfurl</span>
-					</div>
-				</SidebarHeader>
-			)}
+			<SidebarHeader
+				className={cn(
+					'min-h-[40px] flex',
+					isWailsMac ? 'pt-[50px] justify-end' : 'justify-center',
+				)}
+			>
+				<div className="flex items-center gap-2 [--wails-draggable:drag]">
+					<img
+						src={appIcon}
+						alt=""
+						width={24}
+						height={24}
+						className="size-6 shrink-0"
+						draggable={false}
+					/>
+					<span className="text-sm font-semibold">Unfurl</span>
+				</div>
+			</SidebarHeader>
 
 			<SidebarContent>
 				{toolGroups.map((group) => (

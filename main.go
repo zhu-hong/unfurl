@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -93,6 +94,9 @@ func main() {
 		Height:    618,
 		MinWidth:  375,
 		MinHeight: 667,
+		// Windows 去掉系统标题栏，拖拽区和最小化/最大化/关闭按钮由前端标题栏
+		// 提供；macOS 继续用 HiddenInset 的交通灯，不需要整窗无边框。
+		Frameless: runtime.GOOS == "windows",
 		Mac: application.MacWindow{
 			// 标准 NSWindow：点击窗口会激活应用，交通灯和菜单栏都按普通应用走。
 			InvisibleTitleBarHeight: 50,
