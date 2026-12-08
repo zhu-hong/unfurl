@@ -30,6 +30,7 @@ wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CG
 
 ## 约束
 
+- 交付不带告警：lint、类型检查、构建、测试、控制台和框架输出里的 warning 必须在提交前清零。warning 一律当错误处理，不许忽略、跳过，也不许改配置绕过「视作错误」的告警。
 - 平台只有 darwin/windows：不加回 linux/ios/android 的 include 或 build 目录，也不加回 Docker。
 - 改产品名、版本、Bundle ID 改 `build/config.yml`，再跑 `wails3 task common:update:build-assets`；不要手改 plist。
 - 图标源是 `build/appicon.png`（矢量源 `build/appicon.svg`）；`build/appicon.icon` 会覆盖它，不要恢复。
