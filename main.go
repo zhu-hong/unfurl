@@ -22,6 +22,7 @@ import (
 	"local/unfurl/internal/server"
 	"local/unfurl/internal/service"
 	"local/unfurl/internal/usecase/adblock"
+	"local/unfurl/internal/usecase/chat"
 	"local/unfurl/internal/usecase/subscription"
 )
 
@@ -128,11 +129,15 @@ func main() {
 		filesaver.New(),
 	)
 
+	// 聊天室是单进程内存房间：连接、成员和消息都不落盘，重启即空。
+	chatHub := chat.NewHub(20)
+
 	// Start the HTTP service before the UI runs. Binding happens here rather
 	// than in a goroutine so a port conflict fails fast.
 	httpServer := server.New(httpAddr, api.NewRouter(assetHandler, api.Deps{
 		AdBlock:       adblockService,
 		Subscriptions: subscriptionService,
+		Chat:          chatHub,
 	}))
 	if err := httpServer.Start(); err != nil {
 		log.Fatalf("failed to start http server: %v", err)
@@ -142,6 +147,11 @@ func main() {
 	// synchronously on the main thread, so the port is free before the process
 	// exits.
 	shutdownHTTP := func() {
+		// WebSocket 连接是 hijack 的，http.Server.Shutdown 既不等也不关。
+		// 先让 Hub 发关闭帧，留 100ms 给帧发出，再关 HTTP。
+		chatHub.Close()
+		time.Sleep(100 * time.Millisecond)
+
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := httpServer.Shutdown(ctx); err != nil {
