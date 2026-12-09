@@ -1,5 +1,7 @@
 # 局域网聊天：传输层设计
 
+状态：已实施（2026-12-09）
+
 ## 意图
 
 给 Unfurl 加一个局域网文本消息的传输层：同一网段的设备连 `ws://<本机IP>:12138/api/ws`，进同一个房间互发文本。这一版只做后端和前端一个无 UI 的连接模块，聊天页面以后再接。
@@ -27,13 +29,9 @@
 - gin 的 `recoveryMiddleware` 在连接升级后写不出 500，WS handler 内部要自己 recover。
 - 前端没有测试框架，连接模块只能靠 `pnpm typecheck` 和手写调试脚本验证。
 
-## 方案比较
+## 选型
 
-- **coder/websocket + 自写 Hub**：库已在 `go.sum`（v1.8.15，Wails 间接引入），`Accept(w, r, opts)` 直接收 `c.Writer`；context 驱动、`SetReadLimit`、自动回 ping/pong。Hub 约 150 行，可控。推荐。
-- **gorilla/websocket + 自写 Hub**：示例多，但最后 release 是 v1.5.3（2024-06），维护不活跃；无 context，deadline 和并发写要自己管，两个 goroutine 同时写会 panic。
-- **melody / centrifugo 等现成框架**：省几十行，换来新依赖或独立服务，对单房间文本消息过重。
-
-消息模型用 JSON text frame。二进制编码（protobuf/msgpack）在局域网文本消息上没有收益，还多一套编解码。
+`coder/websocket` v1.8.15（Wails 间接引入，已升为直接依赖）加自写 Hub。它 context 驱动、`Accept` 直接收 `c.Writer`、自带 ping/pong 和 `SetReadLimit`，Hub 约 150 行。gorilla/websocket 已过维护期、无 context、并发写要自己管；melody、centrifugo 这类现成框架对单房间文本消息只会增加依赖。消息用 JSON text frame，二进制编码在这个场景没有收益。
 
 ## 实现决定
 
@@ -135,6 +133,6 @@ export function createLanChat(options: {
 - 服务退出时所有客户端收到正常关闭，不是 TCP 直接断。
 - 现有工具的路由、接口、协议测试全部保持通过；前端 typecheck 和 format 通过。
 
-## 这一版的代价
+## 这一版的边界
 
-连接模块没有调用方，运行时没有任何可见效果，等于只有后端能用。验收靠测试和 wscat，不靠界面。下一版接页面时，`createLanChat` 的签名和消息格式就是约定，不需要动后端。
+连接模块还没有调用方，运行时没有可见效果，只有后端可用。接页面时 `createLanChat` 的签名和帧格式就是现成约定，后端不用动。
