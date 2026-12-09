@@ -16,6 +16,10 @@ type createSubscriptionRequest struct {
 	URL string `json:"url"`
 }
 
+type reorderSubscriptionsRequest struct {
+	IDs []string `json:"ids"`
+}
+
 type subscriptionDTO struct {
 	ID           string    `json:"id"`
 	Name         string    `json:"name"`
@@ -35,6 +39,7 @@ func registerSubscriptionRoutes(engine *gin.Engine, deps Deps) {
 	api := engine.Group("/api")
 	api.GET("/bf/subscriptions", listSubscriptions(deps))
 	api.POST("/bf/subscriptions", createSubscription(deps))
+	api.PUT("/bf/subscriptions/order", reorderSubscriptions(deps))
 	api.DELETE("/bf/subscriptions/:id", deleteSubscription(deps))
 	api.POST("/bf/subscriptions/:id/refresh", refreshSubscription(deps))
 	api.POST("/bf/subscriptions/:id/save", saveSubscription(deps))
@@ -69,6 +74,21 @@ func createSubscription(deps Deps) gin.HandlerFunc {
 			return
 		}
 		c.JSON(http.StatusCreated, newSubscriptionDTO(sub))
+	}
+}
+
+func reorderSubscriptions(deps Deps) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var request reorderSubscriptionsRequest
+		if err := c.ShouldBindJSON(&request); err != nil {
+			abortWithError(c, http.StatusBadRequest, CodeBadRequest, "request body must be a JSON object")
+			return
+		}
+		if err := deps.Subscriptions.Reorder(request.IDs); err != nil {
+			abortWithSubscriptionError(c, err)
+			return
+		}
+		c.Status(http.StatusNoContent)
 	}
 }
 
@@ -149,6 +169,8 @@ func abortWithSubscriptionError(c *gin.Context, err error) {
 		abortWithError(c, http.StatusUnprocessableEntity, CodeSubscriptionInvalidPage, "页面里没有找到暴风资源的播放列表")
 	case errors.Is(err, subscription.ErrSaveFailed):
 		abortWithError(c, http.StatusInternalServerError, CodeSubscriptionSaveFailed, "保存文件失败")
+	case errors.Is(err, subscription.ErrBadOrder):
+		abortWithError(c, http.StatusBadRequest, CodeBadRequest, "订阅顺序已变化，请刷新后重试")
 	default:
 		abortWithError(c, http.StatusInternalServerError, CodeInternal, "订阅数据读写失败，请检查本机订阅文件后重启")
 	}

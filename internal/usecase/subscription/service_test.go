@@ -44,8 +44,10 @@ func (f *fakeSaver) Save(name string, content []byte) (string, bool, error) {
 }
 
 type fakeStore struct {
-	subs map[string]subscription.Subscription
-	err  error
+	subs       map[string]subscription.Subscription
+	err        error
+	reordered  []string
+	reorderErr error
 }
 
 func newFakeStore(subs ...subscription.Subscription) *fakeStore {
@@ -83,6 +85,39 @@ func (f *fakeStore) Delete(id string) (bool, error) {
 	}
 	delete(f.subs, id)
 	return true, nil
+}
+
+func (f *fakeStore) Reorder(ids []string) error {
+	if f.reorderErr != nil {
+		return f.reorderErr
+	}
+	f.reordered = append([]string(nil), ids...)
+	return nil
+}
+
+func TestReorderPassesIDsToStore(t *testing.T) {
+	store := newFakeStore(
+		oldSubscription("sub_a", "A", "https://example.com/a"),
+		oldSubscription("sub_b", "B", "https://example.com/b"),
+	)
+	svc := newService(&fakeSource{}, store)
+
+	if err := svc.Reorder([]string{"sub_b", "sub_a"}); err != nil {
+		t.Fatalf("Reorder: %v", err)
+	}
+	if !slices.Equal(store.reordered, []string{"sub_b", "sub_a"}) {
+		t.Fatalf("reordered = %v", store.reordered)
+	}
+}
+
+func TestReorderReturnsStoreError(t *testing.T) {
+	store := newFakeStore()
+	store.reorderErr = subscription.ErrBadOrder
+	svc := newService(&fakeSource{}, store)
+
+	if err := svc.Reorder([]string{"missing"}); !errors.Is(err, subscription.ErrBadOrder) {
+		t.Fatalf("Reorder = %v, want ErrBadOrder", err)
+	}
 }
 
 func mustURL(t *testing.T, raw string) *url.URL {

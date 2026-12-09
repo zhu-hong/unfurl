@@ -16,7 +16,7 @@ import (
 	"local/unfurl/internal/usecase/subscription"
 )
 
-const fileVersion = 1
+const fileVersion = 2
 
 // Store loads and writes subscriptions.json. A failed load is sticky: every
 // method returns that error and the file is never overwritten.
@@ -37,7 +37,7 @@ func NewStore(path string) *Store {
 	return store
 }
 
-// List returns copies of every subscription, newest first.
+// List returns copies of every subscription in display order.
 func (s *Store) List() ([]subscription.Subscription, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -48,9 +48,6 @@ func (s *Store) List() ([]subscription.Subscription, error) {
 	for i, sub := range s.subs {
 		out[i] = clone(sub)
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		return out[i].CreatedAt.After(out[j].CreatedAt)
-	})
 	return out, nil
 }
 
@@ -89,7 +86,40 @@ func (s *Store) Put(sub subscription.Subscription) error {
 		}
 	}
 	if !replaced {
-		next = append(next, clone(sub))
+		next = append([]subscription.Subscription{clone(sub)}, next...)
+	}
+	if err := s.write(next); err != nil {
+		return err
+	}
+	s.subs = next
+	return nil
+}
+
+// Reorder replaces the display order with ids. The list must name every
+// stored subscription exactly once; anything else leaves the store untouched.
+func (s *Store) Reorder(ids []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return s.err
+	}
+	if len(ids) != len(s.subs) {
+		return subscription.ErrBadOrder
+	}
+
+	byID := make(map[string]subscription.Subscription, len(s.subs))
+	for _, sub := range s.subs {
+		byID[sub.ID] = sub
+	}
+	next := make([]subscription.Subscription, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		sub, ok := byID[id]
+		if !ok || seen[id] {
+			return subscription.ErrBadOrder
+		}
+		seen[id] = true
+		next = append(next, sub)
 	}
 	if err := s.write(next); err != nil {
 		return err
@@ -144,13 +174,19 @@ func (s *Store) load() {
 		s.err = fmt.Errorf("decode subscriptions: %w", err)
 		return
 	}
-	if stored.Version != 0 && stored.Version != fileVersion {
+	if stored.Version != 0 && stored.Version != 1 && stored.Version != fileVersion {
 		s.err = fmt.Errorf("unsupported subscriptions version %d", stored.Version)
 		return
 	}
 	s.subs = make([]subscription.Subscription, 0, len(stored.Subscriptions))
 	for _, record := range stored.Subscriptions {
 		s.subs = append(s.subs, record.subscription())
+	}
+	if stored.Version < fileVersion {
+		// version 1 及更早的文件只记新增顺序，显示顺序是读取时按创建时间倒序算的。
+		sort.SliceStable(s.subs, func(i, j int) bool {
+			return s.subs[i].CreatedAt.After(s.subs[j].CreatedAt)
+		})
 	}
 }
 

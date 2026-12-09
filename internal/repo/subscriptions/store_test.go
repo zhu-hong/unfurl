@@ -1,6 +1,9 @@
 package subscriptions_test
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -59,23 +62,171 @@ func TestStorePersistsAcrossInstances(t *testing.T) {
 	}
 }
 
-func TestStoreListsNewestFirst(t *testing.T) {
+func TestStorePrependsNewSubscription(t *testing.T) {
 	store, _ := newTestStore(t)
-	older := time.Now().Add(-time.Hour)
-	newer := time.Now()
-	if err := store.Put(testSubscription("sub_old", "旧", older)); err != nil {
-		t.Fatalf("Put old: %v", err)
-	}
-	if err := store.Put(testSubscription("sub_new", "新", newer)); err != nil {
+	if err := store.Put(testSubscription("sub_new", "新", time.Now())); err != nil {
 		t.Fatalf("Put new: %v", err)
+	}
+	if err := store.Put(testSubscription("sub_old", "旧", time.Now().Add(-time.Hour))); err != nil {
+		t.Fatalf("Put old: %v", err)
 	}
 
 	got, err := store.List()
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(got) != 2 || got[0].ID != "sub_new" || got[1].ID != "sub_old" {
+	if len(got) != 2 || got[0].ID != "sub_old" || got[1].ID != "sub_new" {
 		t.Fatalf("order = %+v", got)
+	}
+}
+
+func TestStoreReorderPersistsAcrossInstances(t *testing.T) {
+	store, path := newTestStore(t)
+	for _, sub := range []subscription.Subscription{
+		testSubscription("sub_a", "A", time.Now().Add(-2*time.Hour)),
+		testSubscription("sub_b", "B", time.Now().Add(-time.Hour)),
+		testSubscription("sub_c", "C", time.Now()),
+	} {
+		if err := store.Put(sub); err != nil {
+			t.Fatalf("Put %s: %v", sub.ID, err)
+		}
+	}
+	if err := store.Reorder([]string{"sub_a", "sub_c", "sub_b"}); err != nil {
+		t.Fatalf("Reorder: %v", err)
+	}
+
+	reloaded := subscriptions.NewStore(path)
+	got, err := reloaded.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	want := []string{"sub_a", "sub_c", "sub_b"}
+	if len(got) != len(want) {
+		t.Fatalf("subscriptions = %d, want %d", len(got), len(want))
+	}
+	for i, id := range want {
+		if got[i].ID != id {
+			t.Fatalf("order[%d] = %q, want %q", i, got[i].ID, id)
+		}
+	}
+}
+
+func TestStoreReorderRejectsBadIDs(t *testing.T) {
+	store, path := newTestStore(t)
+	if err := store.Put(testSubscription("sub_a", "A", time.Now())); err != nil {
+		t.Fatalf("Put a: %v", err)
+	}
+	if err := store.Put(testSubscription("sub_b", "B", time.Now())); err != nil {
+		t.Fatalf("Put b: %v", err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read file: %v", err)
+	}
+
+	for _, ids := range [][]string{
+		{"sub_a"},
+		{"sub_a", "missing"},
+		{"sub_a", "sub_a"},
+		nil,
+	} {
+		if err := store.Reorder(ids); !errors.Is(err, subscription.ErrBadOrder) {
+			t.Fatalf("Reorder(%v) = %v, want ErrBadOrder", ids, err)
+		}
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read file: %v", err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("file changed after a rejected reorder")
+	}
+	got, err := store.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(got) != 2 || got[0].ID != "sub_b" || got[1].ID != "sub_a" {
+		t.Fatalf("order after rejected reorder = %+v", got)
+	}
+}
+
+func TestStoreMigratesLegacyOrder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "subscriptions.json")
+	legacy := []byte(`{
+  "version": 1,
+  "subscriptions": [
+    {"id":"sub_old","name":"旧","url":"https://example.com/old","episodes":[],"createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T00:00:00Z"},
+    {"id":"sub_new","name":"新","url":"https://example.com/new","episodes":[],"createdAt":"2026-12-02T00:00:00Z","updatedAt":"2026-12-02T00:00:00Z"}
+  ]
+}`)
+	if err := os.WriteFile(path, legacy, 0o600); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	store := subscriptions.NewStore(path)
+	got, err := store.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(got) != 2 || got[0].ID != "sub_new" || got[1].ID != "sub_old" {
+		t.Fatalf("legacy order = %+v", got)
+	}
+
+	if err := store.Put(testSubscription("sub_latest", "最新", time.Now())); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read file: %v", err)
+	}
+	var stored struct {
+		Version       int `json:"version"`
+		Subscriptions []struct {
+			ID string `json:"id"`
+		} `json:"subscriptions"`
+	}
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatalf("decode file: %v", err)
+	}
+	if stored.Version != 2 {
+		t.Fatalf("version = %d, want 2", stored.Version)
+	}
+	want := []string{"sub_latest", "sub_new", "sub_old"}
+	for i, id := range want {
+		if stored.Subscriptions[i].ID != id {
+			t.Fatalf("file order[%d] = %q, want %q", i, stored.Subscriptions[i].ID, id)
+		}
+	}
+}
+
+func TestStorePutKeepsPositionWhenUpdating(t *testing.T) {
+	store, _ := newTestStore(t)
+	for _, sub := range []subscription.Subscription{
+		testSubscription("sub_a", "A", time.Now().Add(-2*time.Hour)),
+		testSubscription("sub_b", "B", time.Now().Add(-time.Hour)),
+		testSubscription("sub_c", "C", time.Now()),
+	} {
+		if err := store.Put(sub); err != nil {
+			t.Fatalf("Put %s: %v", sub.ID, err)
+		}
+	}
+
+	if err := store.Put(testSubscription("sub_a", "A 改了名", time.Now())); err != nil {
+		t.Fatalf("Put updated: %v", err)
+	}
+	got, err := store.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	want := []string{"sub_c", "sub_b", "sub_a"}
+	for i, id := range want {
+		if got[i].ID != id {
+			t.Fatalf("order[%d] = %q, want %q", i, got[i].ID, id)
+		}
+	}
+	if got[2].Name != "A 改了名" {
+		t.Fatalf("updated name = %q", got[2].Name)
 	}
 }
 

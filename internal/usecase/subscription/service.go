@@ -28,6 +28,8 @@ var (
 	ErrDuplicate = errors.New("duplicate subscription")
 	// ErrNotFound reports an unknown subscription id.
 	ErrNotFound = errors.New("subscription not found")
+	// ErrBadOrder reports an id list that is not a permutation of the stored subscriptions.
+	ErrBadOrder = errors.New("invalid subscription order")
 	// ErrSaveFailed reports a failed write of the exported m3u.
 	ErrSaveFailed = errors.New("save file failed")
 )
@@ -53,6 +55,7 @@ type Store interface {
 	Get(id string) (Subscription, bool, error)
 	Put(Subscription) error
 	Delete(id string) (bool, error)
+	Reorder(ids []string) error
 }
 
 // FileSaver asks the user where to write an exported playlist. It is only
@@ -77,9 +80,15 @@ func New(source PageSource, store Store, saver FileSaver) *Service {
 	}
 }
 
-// List returns every subscription, newest first as the store orders them.
+// List returns every subscription in the order the store keeps.
 func (s *Service) List() ([]Subscription, error) {
 	return s.store.List()
+}
+
+// Reorder replaces the display order with ids, which must name every stored
+// subscription exactly once.
+func (s *Service) Reorder(ids []string) error {
+	return s.store.Reorder(ids)
 }
 
 // Add fetches pageURL, parses it, and stores a new subscription named after

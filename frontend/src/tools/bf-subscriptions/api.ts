@@ -52,6 +52,15 @@ export function refreshSubscription(id: string): Promise<Subscription> {
 	})
 }
 
+// reorderSubscriptions 提交整份显示顺序。失败由 request 弹错误 toast，页面会回滚并重新拉取。
+export function reorderSubscriptions(ids: string[]): Promise<void> {
+	return request<void>(`${BASE}/order`, {
+		method: 'PUT',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ ids }),
+	})
+}
+
 // playlistUrl 固定指向 m3u 数据流。inline 给播放器用，不带 attachment；
 // 默认给浏览器下载，按 Content-Disposition 保存。
 export function playlistUrl(id: string, inline = false): string {

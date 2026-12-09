@@ -104,6 +104,13 @@ var apiEndpoints = []apiProbe{
 		skipFailure: true,
 	},
 	{
+		// 排序探针放在创建之前：创建会往测试 store 里加一条，ids 就对不上了。
+		method: http.MethodPut,
+		path:   func(string) string { return "/api/bf/subscriptions/order" },
+		body:   func(string) string { return `{"ids":["probe"]}` },
+		want:   "empty",
+	},
+	{
 		method: http.MethodPost,
 		path:   func(string) string { return "/api/bf/subscriptions" },
 		body:   func(u string) string { return `{"url":"` + u + `/detail"}` },

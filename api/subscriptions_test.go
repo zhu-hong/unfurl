@@ -34,45 +34,82 @@ type subscriptionBody struct {
 }
 
 type memoryStore struct {
-	subs map[string]subscription.Subscription
+	subs []subscription.Subscription
 	err  error
 }
 
 func newMemoryStore(subs ...subscription.Subscription) *memoryStore {
-	store := &memoryStore{subs: map[string]subscription.Subscription{}}
-	for _, sub := range subs {
-		store.subs[sub.ID] = sub
-	}
-	return store
+	return &memoryStore{subs: append([]subscription.Subscription(nil), subs...)}
 }
 
 func (m *memoryStore) List() ([]subscription.Subscription, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
-	out := make([]subscription.Subscription, 0, len(m.subs))
-	for _, sub := range m.subs {
-		out = append(out, sub)
-	}
-	return out, nil
+	return append([]subscription.Subscription(nil), m.subs...), nil
 }
 
 func (m *memoryStore) Get(id string) (subscription.Subscription, bool, error) {
-	sub, ok := m.subs[id]
-	return sub, ok, nil
+	if m.err != nil {
+		return subscription.Subscription{}, false, m.err
+	}
+	for _, sub := range m.subs {
+		if sub.ID == id {
+			return sub, true, nil
+		}
+	}
+	return subscription.Subscription{}, false, nil
 }
 
 func (m *memoryStore) Put(sub subscription.Subscription) error {
-	m.subs[sub.ID] = sub
+	if m.err != nil {
+		return m.err
+	}
+	for i := range m.subs {
+		if m.subs[i].ID == sub.ID {
+			m.subs[i] = sub
+			return nil
+		}
+	}
+	m.subs = append([]subscription.Subscription{sub}, m.subs...)
 	return nil
 }
 
 func (m *memoryStore) Delete(id string) (bool, error) {
-	if _, ok := m.subs[id]; !ok {
-		return false, nil
+	if m.err != nil {
+		return false, m.err
 	}
-	delete(m.subs, id)
-	return true, nil
+	for i := range m.subs {
+		if m.subs[i].ID == id {
+			m.subs = append(m.subs[:i], m.subs[i+1:]...)
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (m *memoryStore) Reorder(ids []string) error {
+	if m.err != nil {
+		return m.err
+	}
+	if len(ids) != len(m.subs) {
+		return subscription.ErrBadOrder
+	}
+	byID := make(map[string]subscription.Subscription, len(m.subs))
+	for _, sub := range m.subs {
+		byID[sub.ID] = sub
+	}
+	next := make([]subscription.Subscription, 0, len(ids))
+	for _, id := range ids {
+		sub, ok := byID[id]
+		if !ok {
+			return subscription.ErrBadOrder
+		}
+		delete(byID, id)
+		next = append(next, sub)
+	}
+	m.subs = next
+	return nil
 }
 
 type fakeSaver struct {
@@ -488,5 +525,56 @@ func TestSubscriptionPlaylistUsesRequestHost(t *testing.T) {
 		"http://192.168.1.7:12138/api/bf/adblock/playlist?url=https%3A%2F%2Fcdn.example.com%2F2.m3u8\n"
 	if rec.Body.String() != want {
 		t.Fatalf("body = %q, want %q", rec.Body.String(), want)
+	}
+}
+
+func TestReorderSubscriptions(t *testing.T) {
+	second := seedSubscription()
+	second.ID = "probe2"
+	second.Name = "另一部"
+	second.URL = "https://example.com/other"
+	svc := subscription.New(
+		&fakePageSource{body: subscriptionPageHTML("某剧", "第1集$https://cdn.example.com/1.m3u8"), final: mustParseURL()},
+		newMemoryStore(seedSubscription(), second),
+		&fakeSaver{},
+	)
+	engine := newSubscriptionEngine(svc)
+
+	rec := doJSON(t, engine, http.MethodPut, "/api/bf/subscriptions/order", `{"ids":["probe2","probe"]}`)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, engine, http.MethodGet, "/api/bf/subscriptions", "")
+	var list []subscriptionBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if len(list) != 2 || list[0].ID != "probe2" || list[1].ID != "probe" {
+		t.Fatalf("order = %+v", list)
+	}
+}
+
+func TestReorderSubscriptionsRejectsUnknownIDs(t *testing.T) {
+	engine := newSubscriptionEngine(newTestSubscriptionService())
+	rec := doJSON(t, engine, http.MethodPut, "/api/bf/subscriptions/order", `{"ids":["missing"]}`)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeError(t, rec).Code; got != CodeBadRequest {
+		t.Fatalf("code = %q, want %q", got, CodeBadRequest)
+	}
+}
+
+func TestReorderSubscriptionsRejectsMalformedBody(t *testing.T) {
+	engine := newSubscriptionEngine(newTestSubscriptionService())
+	rec := doJSON(t, engine, http.MethodPut, "/api/bf/subscriptions/order", "nope")
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeError(t, rec).Code; got != CodeBadRequest {
+		t.Fatalf("code = %q, want %q", got, CodeBadRequest)
 	}
 }

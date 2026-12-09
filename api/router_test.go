@@ -141,7 +141,7 @@ func TestRouterOptionsPreflightIs204(t *testing.T) {
 // 预检必须放行订阅用到的写方法，否则 Wails 窗口和 Vite 页面里的改名、删除
 // 会在浏览器层被拦下。
 func TestRouterOptionsPreflightAllowsWriteMethods(t *testing.T) {
-	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
 		t.Run(method, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodOptions, "/api/bf/subscriptions/probe", nil)

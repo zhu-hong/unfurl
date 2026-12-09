@@ -1,4 +1,26 @@
 import {
+	type Announcements,
+	closestCenter,
+	DndContext,
+	type DragEndEvent,
+	KeyboardSensor,
+	MouseSensor,
+	type ScreenReaderInstructions,
+	TouchSensor,
+	type UniqueIdentifier,
+	useSensor,
+	useSensors,
+} from '@dnd-kit/core'
+import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
+import {
+	arrayMove,
+	SortableContext,
+	sortableKeyboardCoordinates,
+	useSortable,
+	verticalListSortingStrategy,
+} from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
+import {
 	Check,
 	Copy,
 	Download,
@@ -8,7 +30,13 @@ import {
 	RefreshCw,
 	Trash2,
 } from 'lucide-react'
-import { type ComponentProps, useEffect, useRef, useState } from 'react'
+import {
+	type ComponentProps,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from 'react'
 import useSWR from 'swr'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -29,6 +57,7 @@ import {
 	listSubscriptions,
 	playlistUrl,
 	refreshSubscription,
+	reorderSubscriptions,
 	type Subscription,
 	saveSubscription,
 } from './api'
@@ -134,8 +163,42 @@ function SubscriptionRow({
 	onPlay,
 	onDelete,
 }: RowProps) {
+	const {
+		attributes,
+		listeners,
+		setNodeRef,
+		setActivatorNodeRef,
+		transform,
+		transition,
+		isDragging,
+	} = useSortable({ id: sub.id, disabled: busy })
+
+	// 同一个节点既是拖拽节点也是键盘激活节点；给了激活节点，键盘事件才只
+	// 在卡片本身获得焦点时触发，不会吞掉里面按钮和链接的空格/回车。
+	const setRefs = useCallback(
+		(node: HTMLDivElement | null) => {
+			setNodeRef(node)
+			setActivatorNodeRef(node)
+		},
+		[setNodeRef, setActivatorNodeRef],
+	)
+
 	return (
-		<Card size="sm">
+		<Card
+			ref={setRefs}
+			style={{ transform: CSS.Transform.toString(transform), transition }}
+			{...attributes}
+			{...listeners}
+			role="group"
+			tabIndex={0}
+			aria-roledescription="可拖动排序"
+			aria-label={`${sub.name}，拖动排序`}
+			size="sm"
+			className={[
+				'cursor-grab focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+				isDragging ? 'cursor-grabbing shadow-lg ring-2 ring-ring/40' : '',
+			].join(' ')}
+		>
 			<CardContent className="flex flex-col gap-2">
 				<div className="flex items-start justify-between gap-3">
 					<div className="min-w-0">
@@ -212,8 +275,20 @@ export function BfSubscriptions() {
 
 	const [savingId, setSavingId] = useState<string | null>(null)
 	const [copiedId, setCopiedId] = useState<string | null>(null)
+	const [reordering, setReordering] = useState(false)
 	const copiedTimer = useRef<number | null>(null)
+	const lastDragEnd = useRef(0)
 	const [now, setNow] = useState(() => Date.now())
+
+	const sensors = useSensors(
+		useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+		useSensor(TouchSensor, {
+			activationConstraint: { delay: 250, tolerance: 5 },
+		}),
+		useSensor(KeyboardSensor, {
+			coordinateGetter: sortableKeyboardCoordinates,
+		}),
+	)
 
 	useEffect(() => {
 		const timer = window.setInterval(() => setNow(Date.now()), 30_000)
@@ -226,6 +301,20 @@ export function BfSubscriptions() {
 				window.clearTimeout(copiedTimer.current)
 			}
 		}
+	}, [])
+
+	useEffect(() => {
+		const suppressDragClick = (event: MouseEvent) => {
+			if (Date.now() - lastDragEnd.current > 250) {
+				return
+			}
+			// dnd-kit 只在捕获阶段 stopPropagation，挡不住 <a> 的默认跳转；
+			// 拖动刚结束时补一次 preventDefault，避免误开详情页。
+			event.preventDefault()
+			event.stopPropagation()
+		}
+		document.addEventListener('click', suppressDragClick, true)
+		return () => document.removeEventListener('click', suppressDragClick, true)
 	}, [])
 
 	const markCopied = (id: string) => {
@@ -346,6 +435,73 @@ export function BfSubscriptions() {
 		}
 	}
 
+	const move = async (next: Subscription[]) => {
+		const previous = data ?? []
+		setReordering(true)
+		try {
+			await mutate(next, {
+				optimisticData: next,
+				populateCache: true,
+				revalidate: false,
+			})
+			await reorderSubscriptions(next.map((sub) => sub.id))
+		} catch (cause) {
+			console.error('保存订阅排序失败', cause)
+			// 失败时先回到本地旧顺序，再让 SWR 拉一次服务端真实顺序。
+			await mutate(previous, {
+				optimisticData: previous,
+				populateCache: true,
+				revalidate: true,
+			})
+		} finally {
+			setReordering(false)
+		}
+	}
+
+	const handleDragEnd = (event: DragEndEvent) => {
+		lastDragEnd.current = Date.now()
+		if (!data || reordering) {
+			return
+		}
+		const { active, over } = event
+		if (!over || active.id === over.id) {
+			return
+		}
+		const oldIndex = data.findIndex((sub) => sub.id === active.id)
+		const newIndex = data.findIndex((sub) => sub.id === over.id)
+		if (oldIndex < 0 || newIndex < 0) {
+			return
+		}
+		void move(arrayMove(data, oldIndex, newIndex))
+	}
+
+	const nameOf = (id: UniqueIdentifier) =>
+		data?.find((sub) => sub.id === id)?.name ?? '卡片'
+
+	const announcements: Announcements = {
+		onDragStart({ active }) {
+			return `已拿起 ${nameOf(active.id)}`
+		},
+		onDragOver({ active, over }) {
+			return over
+				? `${nameOf(active.id)} 移到了 ${nameOf(over.id)} 的位置`
+				: `${nameOf(active.id)} 移出了列表`
+		},
+		onDragEnd({ active, over }) {
+			return over
+				? `${nameOf(active.id)} 已放下，位于 ${nameOf(over.id)} 的位置`
+				: `${nameOf(active.id)} 已放下`
+		},
+		onDragCancel({ active }) {
+			return `已取消拖动 ${nameOf(active.id)}`
+		},
+	}
+
+	const screenReaderInstructions: ScreenReaderInstructions = {
+		draggable:
+			'按空格键拿起卡片，用上下方向键移动，按空格键放下，按 Escape 取消。',
+	}
+
 	const listError = error instanceof Error ? error.message : null
 
 	return (
@@ -403,29 +559,43 @@ export function BfSubscriptions() {
 						))}
 					</div>
 				) : data && data.length > 0 ? (
-					<div className="flex flex-col gap-2">
-						{data.map((sub) => (
-							<SubscriptionRow
-								key={sub.id}
-								sub={sub}
-								now={now}
-								busy={
-									refreshingId !== null ||
-									savingId !== null ||
-									playingId !== null
-								}
-								refreshing={refreshingId === sub.id}
-								saving={savingId === sub.id}
-								playing={playingId === sub.id}
-								copied={copiedId === sub.id}
-								onRefresh={() => void refresh(sub)}
-								onDownload={() => void download(sub)}
-								onCopy={() => void copyLink(sub)}
-								onPlay={() => void play(sub)}
-								onDelete={() => setDeleting(sub)}
-							/>
-						))}
-					</div>
+					<DndContext
+						sensors={sensors}
+						collisionDetection={closestCenter}
+						modifiers={[restrictToVerticalAxis]}
+						accessibility={{ announcements, screenReaderInstructions }}
+						onDragEnd={handleDragEnd}
+					>
+						<SortableContext
+							items={data.map((sub) => sub.id)}
+							strategy={verticalListSortingStrategy}
+						>
+							<div className="flex flex-col gap-2">
+								{data.map((sub) => (
+									<SubscriptionRow
+										key={sub.id}
+										sub={sub}
+										now={now}
+										busy={
+											refreshingId !== null ||
+											savingId !== null ||
+											playingId !== null ||
+											reordering
+										}
+										refreshing={refreshingId === sub.id}
+										saving={savingId === sub.id}
+										playing={playingId === sub.id}
+										copied={copiedId === sub.id}
+										onRefresh={() => void refresh(sub)}
+										onDownload={() => void download(sub)}
+										onCopy={() => void copyLink(sub)}
+										onPlay={() => void play(sub)}
+										onDelete={() => setDeleting(sub)}
+									/>
+								))}
+							</div>
+						</SortableContext>
+					</DndContext>
 				) : listError ? null : (
 					<p className="text-sm text-muted-foreground">
 						还没有订阅。把暴风资源详情页链接粘到上面。
