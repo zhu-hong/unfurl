@@ -46,6 +46,7 @@ wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CG
 - 验证显示名用 `open bin/unfurl.app` + `lsappinfo find bundleID=local.unfurl`；直接跑 `Contents/MacOS` 里的可执行文件显示的是进程名。
 - Dock 显示旧名是 LaunchServices 缓存：`lsregister -u <旧路径>`，必要时 `killall Dock`。
 - 项目级 skill 在 `.dsh/skills/shadcn`，只对本仓库生效；需要项目状态时手动跑 `shadcn info --json`。
+- 完成即收口：已完成的 plan 直接删除；已完成的 spec 删掉过时的过程内容、收敛成结论，并在开头标一行「状态：已实施（YYYY-MM-DD）」。
 
 ## 交互
 

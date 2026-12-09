@@ -1,7 +1,7 @@
 # 暴风资源订阅：卡片拖动排序
 
 日期：2026-12-09
-状态：已完成（commit `5f4df02`）
+状态：已实施（2026-12-09，commit `5f4df02`）
 关联：`docs/superpowers/specs/2026-12-05-fengbao-subscription-design.md`（订阅功能本体）、`docs/superpowers/specs/2026-12-05-api-response-protocol-design.md`（接口协议）
 
 ## 为什么

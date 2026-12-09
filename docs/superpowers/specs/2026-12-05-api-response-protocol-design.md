@@ -5,7 +5,7 @@
 
 ## 1. 意图与原因
 
-Unfurl 的前端通过 `http://127.0.0.1:12138` 调本机服务，不走 Wails bindings。现在前后端之间只有一份隐式约定，写在 `frontend/src/tools/bf-adblock/api.ts` 的一个 64 行函数里：非 2xx 时去读 `payload.error.message`，其余情况直接 `response.json()`。
+Unfurl 的前端通过本机 HTTP 服务调用后端：Wails 窗口走回环，浏览器页面用它自己的 origin。不走 Wails bindings。现在前后端之间只有一份隐式约定，写在 `frontend/src/tools/bf-adblock/api.ts` 的一个 64 行函数里：非 2xx 时去读 `payload.error.message`，其余情况直接 `response.json()`。
 
 这套约定有三个洞：
 
@@ -49,30 +49,11 @@ Unfurl 的前端通过 `http://127.0.0.1:12138` 调本机服务，不走 Wails b
 | 前端超时 | 35 秒 | 我（analyse 最坏两次上游拉取，每次 15 秒，见 `main.go` 的 `playlistTimeout`） |
 | OPTIONS 预检 | `corsMiddleware` 提到 `engine.Use`，在路由分派前应答 | 我（gin 开启 405 后，`OPTIONS /api/bf/subscriptions` 会精确命中已注册路径、被判方法不匹配直接返回 405，`NoRoute` 里的预检分支执行不到，跨源 POST 当场失败。实测确认） |
 
-## 4. 方案对比
-
-**成功响应形状**
-
-- *裸业务对象（选定）*：2xx 直接返回 `{playUrl, stats}`。消费方只有本应用前端，HTTP 状态码已经把成败分开，信封只换来实现层多一层嵌套。
-- *`{data}` 单层信封*：所有成功响应套一层 `data`。需要改后端每个 handler 和前端每个调用点，收益是成功响应也"看起来统一"。单消费方下这个收益是幻觉。
-- *`{code,message,data}` 三层*：国内常见格式。同一份状态码信息在 HTTP header 和 body 各表达一次，两边不一致时还要决定信谁，冗余最大。
-
-**例外如何识别**
-
-- *改路由结构*：把流端点挪到 `/media/`，拦截器按路径前缀一刀切。规则最干净，但要动现有路径、测试和 `playUrl` 拼接，而且对一个消费方明确的应用来说，收益抵不上改动。用户否掉。
-- *按 Content-Type 判定（选定）*：`application/json` 走解析，其它 Content-Type 视为例外。判据在运行时可靠，不需要额外登记就能让拦截器正确行为。
-- *响应头标记*：`X-Unfurl-Envelope: none`。多一个要维护的头，且和 Content-Type 表达的是同一件事。
-
-**错误码命名**
-
-- *无前缀*：`bad_url`、`unsupported`。现在只有 adblock 一个域，够用。
-- *域前缀（选定）*：`adblock_bad_url`、`adblock_unsupported`。加第二个工具时不会撞，且从 code 就能看出归属。
-
-## 5. 设计
+## 4. 设计
 
 ### 5.1 适用范围
 
-协议覆盖 `http://127.0.0.1:12138/api/**` 下的所有响应。
+协议覆盖 `/api/**` 下的所有响应，不绑定具体主机。
 
 协议不覆盖：`/healthz`（200 空 body，给启动检查用）、`/favicon.ico`、前端页面资源、`NoRoute` 落给前端处理器的非 API 路径。
 
@@ -210,22 +191,15 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T>
 - 错误 code 文本：`bad_url` → `adblock_bad_url` 等。现有测试都用 `strings.Contains` 断言子串，`adblock_bad_url` 仍包含 `bad_url`，不会挂；新写的断言要写全。
 - 订阅创建的 body 校验：JSON 解析失败返回 `bad_request`，url 为空返回 `subscription_bad_url`。
 
-## 6. 测试与验证
+## 5. 测试与验证
 
 - `go test ./...` 全绿，重点是新的 `api/protocol_test.go`。
 - 用 `httptest` 起假源站，覆盖：成功 JSON、422、502、501、404 JSON、405 JSON、playlist 的 Content-Type、OPTIONS 预检。
 - 手工：`wails3 dev`，贴一个错误地址，确认 toast 文案来自后端 `message`；杀进程确认 `network_error` 文案；给服务进程发 `SIGSTOP` 让它不响应，等 35 秒确认出 `timeout`，再 `SIGCONT` 恢复。上游黑洞测不出前端超时：后端 `http.Client.Timeout` 是 15 秒，最坏两次共 30 秒就先返回 502 了，35 秒只兜本机进程卡死。
 
-## 7. 约束与已知风险
+## 6. 约束与已知风险
 
 - 协议靠一张测试登记表守住，不是靠类型系统。登记表与 `engine.Routes()` 一一对应，新加路由不登记会让测试红；但"这个端点该不该返回 JSON"仍要人判断，测试只能检查登记过的结论。
-- 现有 `message` 是英文（`url must be http(s)://...`、`unexpected error`），而界面是中文，toast 直接展示会中英混排。本设计不规定语言，只规定"可直接展示"。建议实施时顺手把 adblock 的错误文案改成中文，但会动 `internal/usecase/adblock` 的字符串断言，单独一步做。
+- 现有 `message` 是英文（`invalid url`、`upstream request failed` 等），而界面是中文，toast 直接展示会中英混排。本设计不规定语言，只规定"可直接展示"。建议实施时顺手把 adblock 的错误文案改成中文，但会动 `internal/usecase/adblock` 的字符串断言，单独一步做。
 - 35 秒超时是按最坏两次 15 秒上游拉取估的。如果以后 analyse 增加第三次拉取，前端超时要跟着调。
 - 不加版本头意味着前端必须和后端同包发布。这是 Wails 应用的现状，不是限制。
-
-## 8. 留给构建者
-
-- `ApiError` 用 class 还是工厂函数，`instanceof` 在打包后是否可靠。
-- 登记表里 `probe` 的签名怎么设计，三条路由的请求构造差异不小（query / JSON body / 无 body）。
-- `protocol.go` 里 code 常量用 `const` 字符串还是带类型的 `ErrorCode`。
-- 是否顺手把 `bf-adblock.tsx` 的 catch 改成 `instanceof ApiError` 分支——现在不需要，但能演示协议怎么用。

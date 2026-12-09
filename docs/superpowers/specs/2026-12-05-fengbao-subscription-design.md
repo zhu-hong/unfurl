@@ -20,8 +20,7 @@
 - 本机持久化，重启后还在。
 - 更新：重新抓页面，追加/替换集数，保留用户改过的名称。
 - 删除：只删本机记录。
-- 下载：UTF-8 的 m3u，去掉 logo，每条指向
-  `http://127.0.0.1:12138/api/bf/adblock/playlist?url=…`。
+- 下载：UTF-8 的 m3u，去掉 logo，每条指向 `/api/bf/adblock/playlist?url=…`，主机按本次请求的主机拼。
 - 列表显示名称、链接、集数、最后更新时间。
 - 添加/更新/下载有加载态；失败有明确提示。
 
@@ -58,49 +57,7 @@
 | m3u 分组 | 不写 `group-title`，条目平铺 | 用户（评审时改定） |
 | 页面解析 | `div.playlist.wbox.bfzym3u8` 里的 `copy_bfzym3u8[]` | 调研结论 |
 
-## 4. 方案对比
-
-### 4.1 页面数据从哪来
-
-**A. 解析详情页（选定）**。一次请求，页面自带标题和每集的 m3u8。用户给什么链接就抓什么，不依赖隐藏接口。代价是绑定这套 CMS 模板：`playlist wbox bfzym3u8` 区块、`copy_bfzym3u8[]` 复选框。
-
-**B. 调采集 JSON 接口**（`macapi1.com/maccms/json/baofeng/?ac=detail&ids=…`）。数据更干净，但依赖一个和用户链接不同源的第三方接口，改地址、限流、停服就失效。只作为排查参考，不做自动回退。
-
-**C. 让用户手动贴 m3u8**。退回现有工具，满足不了「订阅」。
-
-### 4.2 导出的 m3u 放什么
-
-**A. 指向本机过滤接口（选定，用户已选）**。文件小，每次播放现过滤，源站换集数也不影响。
-
-**B. 导出前把每集过滤后的完整分片拼进一个 m3u**。多个条目的分片会首尾相接，播放器无法按条目播放；拆成多个文件又不符合「一个 m3u」。
-
-**C. 保留源地址不做处理**。不是去广告。
-
-### 4.3 怎么下载
-
-**A. Wails 原生保存 + 浏览器直连链接（选定）**。点下载时先看环境：Wails 里调 `Dialog.SaveFile` 让用户选路径并写文件；普通浏览器里直接打开 `GET /api/bf/subscriptions/:id/playlist.m3u`，浏览器按 `Content-Disposition` 保存。两条路径共用同一份 `Export` 字节。
-
-**B. 只用 HTTP 数据流链接**。实现最简单，浏览器和 Wails 都只是打开链接；但用户明确要求 Wails 里弹系统保存框，已否。
-
-**C. 只用原生保存对话框**。运行环境不是 Wails 时没有这个 API，浏览器里也落不了盘；已否。
-
-### 4.4 什么时候更新
-
-**A. 手动（选定）**。列表里每项一个「更新」按钮。用户知道什么时候在追新集。
-
-**B. 启动时自动刷新**。启动变慢、发网络请求、失败还要处理，不值。
-
-**C. 下载前自动刷新**。下载要等网络，离线时连已缓存的集数都导不出。
-
-### 4.5 存储：JSON 文件、SQLite 与内存
-
-**A. JSON 文件（选定）**。一个 `subscriptions.json`，原子写，`Store` 接口把它和用例隔开。加字段只改 struct，旧文件缺字段读零值，多出来的字段旧版本忽略，不需要迁移。
-
-**B. SQLite**。事务、索引、部分更新更强，但现在的读写只有 list/get/put/delete，单进程，几十个订阅、几千条集数，没有查询和并发需求。Windows 构建是 CGO=0，`mattn/go-sqlite3` 不能用；纯 Go 的 `modernc.org/sqlite` 会把转译后的 SQLite 编进二进制，`ncruces/go-sqlite3` 要带 WASM 运行时，体积和构建时间都增加。episodes 是嵌套数组，进 SQLite 要么拆子表 + 外键 + 事务，要么塞 JSON 列，后者等于 JSON 外面套个库。等出现按集频繁写（播放进度）、搜索筛选、几万条以上或多进程访问再换，只改 `internal/repo/subscriptions`，API 和前端不动。
-
-**C. 内存**。重启丢订阅，不满足持久化目标。
-
-## 5. 设计
+## 4. 设计
 
 ### 5.1 分层与文件
 
@@ -231,7 +188,7 @@ m3u 生成：
 ```
 #EXTM3U
 #EXTINF:-1,20260905第1期
-http://127.0.0.1:12138/api/bf/adblock/playlist?url=https%3A%2F%2Fv.fengbao14.com%2F…
+<请求主机>/api/bf/adblock/playlist?url=https%3A%2F%2Fv.fengbao14.com%2F…
 ```
 
 - 一条一集，顺序和页面一致。
@@ -348,7 +305,7 @@ Wails 里下载会弹系统保存对话框；浏览器里直接打开下载链�
 
 `remoteplaylist` → `remotehttp` 的改名同步改 `main.go`、`api/adblock_test.go` 的 import 和注释；行为不变。
 
-## 6. 测试与验证
+## 5. 测试与验证
 
 domain：
 
@@ -382,9 +339,9 @@ api：
 前端：
 
 - `pnpm typecheck`、`pnpm format`、`pnpm build`。
-- 手工：添加 `https://bfzy5.tv/index.php/vod/detail/id/161114.html`，看到 27 个条目；下载，检查文件里没有 logo、每条指向 `127.0.0.1:12138`；用 IINA 打开其中一集，确认广告被去掉；点更新，集数/名称/时间一起变化；点播放，IINA 打开 m3u；删除后列表为空。
+- 手工：添加 `https://bfzy5.tv/index.php/vod/detail/id/161114.html`，看到 27 个条目；下载，检查文件里没有 logo、每条指向访问服务的主机；用 IINA 打开其中一集，确认广告被去掉；点更新，集数/名称/时间一起变化；点播放，IINA 打开 m3u；删除后列表为空。
 
-## 7. 约束与已知风险
+## 6. 约束与已知风险
 
 - 解析绑定这套页面模板：`playlist wbox bfzym3u8` 或 `copy_bfzym3u8[]` 改结构就失效。错误会明确提示，旧数据保留。
 - 只取 `bfzym3u8` 一条线路；页面只有其他线路时添加失败。
@@ -398,10 +355,3 @@ api：
 - 前端用 `index.html` 注入的 `hasWails` 判断环境；Wails 运行时 API 必须在 `hasWails` 里动态 import，并给浏览器兜底。
 - 存储文件损坏时工具不可用，需要手动修；这是为了不覆盖用户数据。
 - 现有去广告规则不变；误删/漏删的风险沿用现有设计。
-
-## 8. 留给构建者
-
-- Go 侧 HTML 遍历的具体函数拆分。
-- 页面解析失败时的具体文案。
-- 保存对话框默认目录（现在不设置，沿用系统上次位置）。
-- 前端行内操作按钮的图标；图标只保留 aria-label，不弹 tooltip。

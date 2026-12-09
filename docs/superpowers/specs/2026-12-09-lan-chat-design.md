@@ -1,0 +1,141 @@
+# 局域网聊天：传输层设计
+
+## 意图
+
+给 Unfurl 加一个局域网文本消息的传输层：同一网段的设备连 `ws://<本机IP>:12138/api/ws`，进同一个房间互发文本。这一版只做后端和前端一个无 UI 的连接模块，聊天页面以后再接。
+
+## 目标
+
+- 后端提供完整可用的单房间 WS 端点，多人连上能实时收发文本，能看到成员上下线。
+- 前端提供一个不渲染任何东西的连接模块：建连、断线重连、收发回调、状态回调。
+- 后端只把 `coder/websocket` 从间接依赖提为直接依赖；前端零新增依赖。
+- 消息收到就广播，不留任何副本：不落盘、不缓存、不回放。重启、重连、断线期间的消息都看不到。
+
+## 非目标
+
+- 不做聊天页面、成员列表、输入框、消息气泡，也不注册工具入口。`frontend/src/tools/` 和 `registry.ts` 不动。
+- 不改 `$toolId.tsx` 的容器，不给 `Tool` 加布局字段。壳层和侧边栏对所有访客照旧。
+- 不支持多房间、私聊、历史消息、图片/文件、已读回执、设备发现（mDNS）。
+- 不做账号体系。身份是前端生成的 ID，昵称只是显示名，同网段任何人都能进。
+
+## 约束
+
+- 复用现有 `:12138` 服务与 gin 路由。`http.Server` 只有 `ReadHeaderTimeout`，不要加 `ReadTimeout`/`WriteTimeout`，否则 WS 长连接会被掐断。
+- WS 不走 CORS，`api/cors.go` 对握手无效；Origin 校验由 `coder/websocket` 的 `Accept` 自己做。
+- 新增 `/api` 路由必须登记进 `api/protocol_test.go` 的 `apiEndpoints`。
+- 连接来自 `http.Server` hijack，`Shutdown` 不会关闭它们，退出时必须显式关闭 Hub。
+- gin 的 `recoveryMiddleware` 在连接升级后写不出 500，WS handler 内部要自己 recover。
+- 前端没有测试框架，连接模块只能靠 `pnpm typecheck` 和手写调试脚本验证。
+
+## 方案比较
+
+- **coder/websocket + 自写 Hub**：库已在 `go.sum`（v1.8.15，Wails 间接引入），`Accept(w, r, opts)` 直接收 `c.Writer`；context 驱动、`SetReadLimit`、自动回 ping/pong。Hub 约 150 行，可控。推荐。
+- **gorilla/websocket + 自写 Hub**：示例多，但最后 release 是 v1.5.3（2024-06），维护不活跃；无 context，deadline 和并发写要自己管，两个 goroutine 同时写会 panic。
+- **melody / centrifugo 等现成框架**：省几十行，换来新依赖或独立服务，对单房间文本消息过重。
+
+消息模型用 JSON text frame。二进制编码（protobuf/msgpack）在局域网文本消息上没有收益，还多一套编解码。
+
+## 实现决定
+
+### 传输
+
+- 端点：`GET /api/ws?id=<ID>&name=<昵称>`，挂在 `api/ws.go`，由 `registerChatRoutes` 注册。
+- `id` 是身份，由前端生成并缓存：`8..64` 位，只允许字母、数字和 `-`，不合法返回 400。服务端不生成、不替换，身份只认前端给的这个值。
+- `name` 是显示名：`1..24` 个字符（按 rune 计），首尾空白裁掉后为空则拒绝。
+- `Accept` 用 `InsecureSkipVerify: true`。原因：Wails 窗口 origin 是 `wails://`，与 Host `127.0.0.1:12138` 不一致，白名单会在 Wails 版本变化时静默 403；现有 CORS 已是 `*`，信任模型没变。注释里写明这个取舍。
+- 读上限 `8 KiB`，文本上限 `2000` rune，超长的连接由库以 `StatusMessageTooBig` 断开。
+- 心跳：每条连接一个 goroutine，每 30s `conn.Ping(ctx)`，超时 5s；失败立即 `Leave` 并关闭连接。
+- 握手阶段的失败用现有协议信封：没有 `Upgrade` 头或名字非法返回 400 `CodeBadRequest`。满员不在握手阶段拒绝——浏览器的 WebSocket API 拿不到握手响应的状态码，400 和 503 在页面里都只是 `error` 加 `close 1006`。所以先 `Accept`，再发一条 `chat_full` 错误帧并 `Close(4001)`，前端才能把「满员」和「网络断了」分开。
+
+### 消息协议
+
+服务端 → 客户端：
+
+```json
+{"type":"welcome","self":{"id":"a1b2","name":"张三"},"members":[{"id":"a1b2","name":"张三"}]}
+{"type":"members","members":[...],"notice":"李四 加入了聊天"}
+{"type":"message","id":"...","from":{"id":"a1b2","name":"张三"},"text":"你好","ts":1765300000000}
+{"type":"error","code":"chat_full","message":"房间已满"}
+```
+
+客户端 → 服务端只有一种：
+
+```json
+{"type":"message","text":"你好"}
+```
+
+`id`、`from`、`ts` 一律由服务端生成，不信任客户端。`ts` 是 `UnixMilli`。
+
+### Hub
+
+`internal/usecase/chat.Hub`：
+
+- `map[*Client]struct{}` 加 `sync.Mutex`，`Join`、`Leave`、`Broadcast`、`Members`、`Close`。
+- 身份是 ID，不是连接，也不是昵称。同一个 ID 重连时顶替旧连接：旧连接收到 `Close(4002, "replaced")`，成员表里始终只有一条，消息里的 `from.id` 也不变。
+- 每个 `Client` 有 `send chan []byte`（cap 32）、`id`、`name`。
+- 广播持锁复制成员快照，对每个成员做非阻塞发送；channel 满说明对方卡住，直接断开并移出，不阻塞其他人。消息本身不存副本，广播完就丢。
+- 每连接一个写 goroutine 消费 `send`，写超时 5s。
+- 读循环跑在 handler goroutine 里，读出错就 `Leave` 并关闭连接。
+- 昵称只用于显示，后端原样广播，不去重、不加后缀。昵称可以重复，区分靠 ID；要改昵称时用同一个 ID 重连，服务端顶替旧连接并广播新的成员表。
+- 连接数上限 20，按 `id` 计。局域网小工具，上限是防误连，不是防攻击。
+- 心跳失败立即 `Leave` 并关闭连接，不留要等三十多秒才消失的幽灵成员。
+
+### 与现有分层
+
+- `internal/domain/chat`：`Member`、`Message` 结构和 ID、昵称的校验规则，无 IO、无框架引用。
+- `internal/usecase/chat`：Hub，只依赖 domain。
+- `api/ws.go`：升级、参数解析、JSON 编解码、错误码映射。`api.Deps` 增加 `Chat *chat.Hub`。
+- `main.go`：创建 Hub，传给 `api.NewRouter`，并在 `shutdownHTTP` 里先 `hub.Close()` 再 `httpServer.Shutdown`。
+
+### 前端连接模块
+
+文件 `frontend/src/lib/lan-chat.ts`，导出 `createLanChat`，不依赖 React，不渲染任何东西：
+
+```ts
+export type LanChatState = 'connecting' | 'open' | 'reconnecting' | 'closed'
+export type LanChatMember = { id: string; name: string }
+export type LanChatMessage = { id: string; from: LanChatMember; text: string; ts: number }
+export type LanChatError = { code: string; message: string }
+
+export function createLanChat(options: {
+  name: string
+  onMessage: (message: LanChatMessage) => void
+  onMembers: (members: LanChatMember[], notice?: string) => void
+  onState: (state: LanChatState, error?: LanChatError) => void
+}): { send: (text: string) => boolean; close: () => void }
+```
+
+- URL：`API_BASE.replace(/^http/, 'ws')`，拼 `/api/ws`，`id` 和 `name` 都 `encodeURIComponent`。`API_BASE` 已经区分 Wails 回环与浏览器 `location.origin`，不要另写。
+- `id` 由模块用 `crypto.randomUUID()` 生成，存在 `localStorage` 的 `lan-chat:id`，跨会话稳定；昵称由调用方传入，模块不存。改昵称就是同一 ID 重新连。
+- 重连：1s 起，翻倍，封顶 10s；收到 `chat_full` 错误帧后停止重连并把状态置为 `closed`，由调用方决定是否重试。
+- 错误不弹 toast、不打印到控制台，全部经 `onState` 交给调用方——模块本身不带交互。
+- 组件卸载式关闭：`close()` 主动断开、取消重连定时器、状态置 `closed`，不再重连。
+
+### 不在这一版做
+
+- 任何页面、入口、成员列表、消息展示。
+- 局域网 IP 清单展示、昵称修改的界面、消息持久化。
+- 非回环访问时隐藏侧边栏或其他工具——那是另一份需求，和聊天无关。
+
+## 协议文档
+
+`/api/ws` 成功时是 101，既不是 2xx 也不是错误信封，是现有响应协议里的第三类响应。在 `docs/superpowers/specs/2026-12-05-api-response-protocol-design.md` 加一小节「WebSocket 升级例外」，并在 `AGENTS.md` 的响应协议段落补一句，免得以后有人把 101 当成违规改掉。
+
+## 测试
+
+- `internal/usecase/chat`：两个客户端加入后广播都能收到；`Leave` 后 `members` 不再包含；慢消费者被移出且不影响其他人；`Close` 后所有连接被关；同一 ID 重连顶替旧连接；收到消息后不保留任何副本，断开重连拿不到旧消息。
+- `api/ws_test.go`：`httptest.NewServer` + `websocket.Dial` 走真实握手，断言收到 `welcome`、发一条消息后双方都收到、无 `Upgrade` 头返回 400 信封、姓名非法返回 400。
+- 满员：连满 20 个后第 21 个收到 `chat_full` 帧和 4001 close，前 20 个不受影响。
+- `api/protocol_test.go`：`apiProbe` 增加 `want: "upgrade"`，通用循环跳过它，用真 server 断言 101。满员不产生 HTTP 错误码，`protocolCodes` 不新增。
+- 前端：`pnpm typecheck`、`pnpm format`。连接模块没有调用方，用 `wscat` 或临时脚本按同样的 URL 和消息格式验证，验证完删掉脚本。
+
+## 验收
+
+- 两个终端用 wscat 连 `ws://127.0.0.1:12138/api/ws?id=<uuid>&name=a`，互发消息两边都收到，成员列表变化正确。
+- 同一 ID 再开一个连接，旧连接收到 4002 关闭，成员表仍是一条。
+- 服务退出时所有客户端收到正常关闭，不是 TCP 直接断。
+- 现有工具的路由、接口、协议测试全部保持通过；前端 typecheck 和 format 通过。
+
+## 这一版的代价
+
+连接模块没有调用方，运行时没有任何可见效果，等于只有后端能用。验收靠测试和 wscat，不靠界面。下一版接页面时，`createLanChat` 的签名和消息格式就是约定，不需要动后端。
