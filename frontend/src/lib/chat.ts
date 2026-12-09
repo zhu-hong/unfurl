@@ -137,12 +137,15 @@ export function createChat(options: ChatOptions): ChatHandle {
 		}
 	}
 
-	const connect = () => {
+	const connect = (retry = false) => {
 		if (closed) {
 			return
 		}
 
-		setState('connecting')
+		// 重试时保持「重连中」，否则状态会在连接中/重连中之间来回闪。
+		if (!retry) {
+			setState('connecting')
+		}
 
 		const base = API_BASE.replace(/^http/, 'ws')
 		const url = `${base}/api/ws?id=${encodeURIComponent(clientId)}&name=${encodeURIComponent(options.name)}`
@@ -218,7 +221,7 @@ export function createChat(options: ChatOptions): ChatHandle {
 			setState('reconnecting')
 			retryTimer = setTimeout(() => {
 				retryTimer = null
-				connect()
+				connect(true)
 			}, retryDelay)
 			retryDelay = Math.min(retryDelay * 2, RECONNECT_MAX_MS)
 		}

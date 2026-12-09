@@ -36,7 +36,9 @@ export function ChatStatus() {
 			? 'bg-status-online'
 			: state === 'closed'
 				? 'bg-destructive'
-				: 'bg-muted-foreground'
+				: state === 'reconnecting'
+					? 'bg-status-warning'
+					: 'bg-muted-foreground'
 
 	return (
 		<div className="fixed right-3 bottom-3 z-40">

@@ -113,7 +113,7 @@ export function createChat(options: {
 - URL：`API_BASE.replace(/^http/, 'ws')`，拼 `/api/ws`，`id` 和 `name` 都 `encodeURIComponent`。`API_BASE` 已经区分 Wails 回环与浏览器 `location.origin`，不要另写。
 - `id` 用 `nanoid` 的自定义字母表生成 12 位小写字母数字，存在 `localStorage` 的 `chat:id`，跨会话稳定。不用 `crypto.randomUUID()`：局域网用 `http://<IP>:12138` 打开时不是安全上下文，那个 API 不存在。
 - 默认昵称 `设备-` 加 ID 前 4 位，存在 `chat:name`；以后 UI 改昵称覆盖同一个 key，再用同一 ID 重连。
-- 重连：1s 起，翻倍，封顶 10s；收到 `chat_full` 错误帧或关闭码 `4002`（同一身份在别处连上）时停止重连并把状态置为 `closed`，由调用方决定是否重试。非 `chat_full` 的错误帧只更新错误，不改连接状态——服务端回完错误帧不会断连。
+- 重连：1s 起，翻倍，封顶 10s，不设次数上限，一直试到成功；只有收到 `chat_full` 错误帧或关闭码 `4002`（同一身份在别处连上）才停止并把状态置为 `closed`，由调用方决定是否重试。非 `chat_full` 的错误帧只更新错误，不改连接状态——服务端回完错误帧不会断连。
 - 心跳：每 15s 发一条 `{"type":"ping"}`；超过 30s 没有收到任何帧就主动 `close()`，交给重连逻辑。服务端的 30s WS ping 浏览器会自动回 pong，JS 看不到，所以应用层心跳单独存在。
 - 错误不弹 toast：连接异常全部经 `onState` 交给调用方，预期的底层异常（存储不可写、帧解析失败、发送失败）用 `console.warn` 带原始错误记录，模块本身不带交互。
 - 组件卸载式关闭：`close()` 主动断开、取消重连定时器、状态置 `closed`，不再重连。
@@ -123,7 +123,8 @@ export function createChat(options: {
 固定右下角 `fixed right-3 bottom-3`，只渲染一个 `size-2` 的圆点，不写任何文字：
 
 - 已连接：绿色（`--status-online`）。
-- 连接中、重连中：灰色（`--muted-foreground`）。
+- 连接中：灰色（`--muted-foreground`）。
+- 重连中：警告色（`--status-warning`），整个退避重试期间保持这个颜色，不会在连接中/重连中之间闪。
 - 已断开：危险色（`--destructive`）。
 
 点击圆点打开 Popover：状态文案、自己的昵称、成员列表（标出「你」）、错误原因，以及 `closed` 时的「重新连接」按钮。不弹 toast，状态变化只体现在颜色上。
