@@ -110,6 +110,8 @@ body 的 Content-Type 不是 `application/json` 的端点属于例外，目前�
 - **非 2xx 时仍然返回 JSON 错误信封**。上游挂了就是 502 + `adblock_upstream_error`，播放器拿到非 2xx 自行处理。错误路径不留口子，否则同一个端点有两个失败格式。
 - 例外在测试里显式登记（见 5.7），不写进生产代码的运行时判断。
 
+`GET /api/ws` 是第三种例外：成功时返回 101 Switching Protocols，既不是 2xx 也不是错误信封。握手阶段的失败（缺 `Upgrade` 头、`id` 或 `name` 不合法、满员以外的拒绝）仍返回 400 + 错误信封；升级之后的错误走 WS 的 `error` 帧，不套 HTTP 协议。满员在升级后发 `chat_full` 帧再用 4001 关闭，因为浏览器的 WebSocket API 读不到握手响应的状态码。
+
 ### 5.5 路由层缺口
 
 `api/router.go` 当前只注册了 `gin.Recovery()`。要补三处，协议才不会在路由层漏。
@@ -169,9 +171,9 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T>
 - `api/cors.go`：删掉 `isAPIPreflight`。
 - `api/static.go`：`NoRoute` 里加 API 前缀的 JSON 404 分支，删掉预检分支。
 - `api/protocol_test.go`（新）：护栏测试。
-  - 一张显式的端点登记表，每项 `{method, path, probe, want}`。`want` 是 `json` 或 `raw`；`probe` 是能构造出成功请求的函数（query 或 body）。以 `apiEndpoints` 为准，当前包括 adblock 的 analyze/playlist 和 subscriptions 的列表、创建、删除、刷新、保存、下载。
+  - 一张显式的端点登记表，每项 `{method, path, probe, want}`。`want` 是 `json`、`raw` 或 `upgrade`；`probe` 是能构造出成功请求的函数（query 或 body）。以 `apiEndpoints` 为准，当前包括 adblock 的 analyze/playlist 和 subscriptions 的列表、创建、删除、刷新、保存、下载。
   - 表必须与 `engine.Routes()` 的 `/api/**` 路由一一对应：路由多一条没登记的、或登记表里有一条路由已经不存在的，都让测试失败。这是"新端点必须想清楚属于哪类"的强制点。
-  - 每条路由用 `probe` 发成功请求：`want=json` 断言 2xx + `application/json` + 能解析；`want=raw` 断言 2xx + 登记的 Content-Type。
+  - 每条路由用 `probe` 发成功请求：`want=json` 断言 2xx + `application/json` + 能解析；`want=raw` 断言 2xx + 登记的 Content-Type；`want=upgrade` 用真实监听端口发起 WS 握手，断言 101。
   - 每条路由再发一个不带参数的请求，断言非 2xx 时 Content-Type 含 `application/json`、body 能解成 `errorResponse`、code 非空。例外端点也要过这条：playlist 缺 `url` 时是 400 JSON。
   - `/api/does-not-exist` → 404 JSON；`POST /api/bf/adblock/analyze` → 405 JSON；`OPTIONS /api/bf/subscriptions` → 204 且带 `Access-Control-Allow-Origin`。
   - 每个 code 常量至少被一条用例覆盖，防止映射表里出现没人产生的 code。

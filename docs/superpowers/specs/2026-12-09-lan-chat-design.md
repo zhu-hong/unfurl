@@ -72,9 +72,8 @@
 
 - `map[*Client]struct{}` 加 `sync.Mutex`，`Join`、`Leave`、`Broadcast`、`Members`、`Close`。
 - 身份是 ID，不是连接，也不是昵称。同一个 ID 重连时顶替旧连接：旧连接收到 `Close(4002, "replaced")`，成员表里始终只有一条，消息里的 `from.id` 也不变。
-- 每个 `Client` 有 `send chan []byte`（cap 32）、`id`、`name`。
-- 广播持锁复制成员快照，对每个成员做非阻塞发送；channel 满说明对方卡住，直接断开并移出，不阻塞其他人。消息本身不存副本，广播完就丢。
-- 每连接一个写 goroutine 消费 `send`，写超时 5s。
+- Hub 只记 `id → (Conn, 名称)`，`Conn` 是 `Send`/`Close` 两个方法的接口。每条连接的发送队列（cap 32）、写 goroutine 和 5s 写超时都在 `api` 层的 `wsConn` 里，Hub 不 import 任何 WS 库。
+- 广播持锁复制成员快照，对每个成员做非阻塞发送；队列满说明对方卡住，直接断开并移出，不阻塞其他人，关闭码用标准码 `1008`。消息本身不存副本，广播完就丢。
 - 读循环跑在 handler goroutine 里，读出错就 `Leave` 并关闭连接。
 - 昵称只用于显示，后端原样广播，不去重、不加后缀。昵称可以重复，区分靠 ID；要改昵称时用同一个 ID 重连，服务端顶替旧连接并广播新的成员表。
 - 连接数上限 20，按 `id` 计。局域网小工具，上限是防误连，不是防攻击。
@@ -82,10 +81,10 @@
 
 ### 与现有分层
 
-- `internal/domain/chat`：`Member`、`Message` 结构和 ID、昵称的校验规则，无 IO、无框架引用。
-- `internal/usecase/chat`：Hub，只依赖 domain。
+- `internal/domain/chat`：`Member` 和 ID、昵称的校验规则，无 IO、无框架引用。帧类型（DTO）留在 `api` 层。
+- `internal/usecase/chat`：Hub 和 `Conn` 接口，只依赖 domain；它把 `Member`、`ValidID`、`ValidName` 重新导出，`api` 只 import 这一个包。
 - `api/ws.go`：升级、参数解析、JSON 编解码、错误码映射。`api.Deps` 增加 `Chat *chat.Hub`。
-- `main.go`：创建 Hub，传给 `api.NewRouter`，并在 `shutdownHTTP` 里先 `hub.Close()` 再 `httpServer.Shutdown`。
+- `main.go`：创建 Hub，传给 `api.NewRouter`，`shutdownHTTP` 里先 `hub.Close()`，留 100ms 让关闭帧发出，再 `httpServer.Shutdown`。
 
 ### 前端连接模块
 
