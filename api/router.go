@@ -31,6 +31,7 @@ func NewRouter(web http.Handler, deps Deps) *gin.Engine {
 	registerHealthRoutes(engine)
 	registerAdBlockRoutes(engine, deps)
 	registerSubscriptionRoutes(engine, deps)
+	registerChatRoutes(engine, deps)
 	registerWebRoutes(engine, web)
 
 	return engine

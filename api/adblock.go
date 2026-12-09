@@ -8,6 +8,7 @@ import (
 
 	"local/unfurl/internal/domain/hls"
 	"local/unfurl/internal/usecase/adblock"
+	"local/unfurl/internal/usecase/chat"
 	"local/unfurl/internal/usecase/subscription"
 )
 
@@ -15,6 +16,7 @@ import (
 type Deps struct {
 	AdBlock       *adblock.Service
 	Subscriptions *subscription.Service
+	Chat          *chat.Hub
 }
 
 type statsDTO struct {

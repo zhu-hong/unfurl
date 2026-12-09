@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -9,7 +10,9 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 
 	"local/unfurl/internal/usecase/subscription"
@@ -76,7 +79,7 @@ type apiProbe struct {
 	path        func(upstreamURL string) string
 	route       string // route template for the coverage table; empty means path is the template
 	body        func(upstreamURL string) string
-	want        string // "json", "raw" (non-JSON body) or "empty" (204)
+	want        string // "json", "raw" (non-JSON body), "empty" (204) or "upgrade" (101)
 	contentType string // required when want is "raw"
 	status      int    // expected success status; 0 means 200
 	failurePath string // path for the malformed probe; empty means the same as path
@@ -145,6 +148,11 @@ var apiEndpoints = []apiProbe{
 		route:       "/api/bf/subscriptions/:id",
 		want:        "empty",
 		failurePath: "/api/bf/subscriptions/missing",
+	},
+	{
+		method: http.MethodGet,
+		path:   func(string) string { return "/api/ws?id=probe-client&name=probe" },
+		want:   "upgrade",
 	},
 }
 
@@ -215,6 +223,21 @@ func TestAPIEndpointProtocolCoverage(t *testing.T) {
 				}
 				if ct := rec.Header().Get("Content-Type"); ct != p.contentType {
 					t.Fatalf("content-type = %q, want %q", ct, p.contentType)
+				}
+			case "upgrade":
+				// A recorder cannot hijack, so the upgrade runs against a real
+				// listener and proves the handshake returns 101.
+				server := httptest.NewServer(engine)
+				defer server.Close()
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + p.path(upstream.URL)
+				conn, _, err := websocket.Dial(ctx, wsURL, nil)
+				if err != nil {
+					t.Fatalf("dial %s: %v", wsURL, err)
+				}
+				if err := conn.Close(websocket.StatusNormalClosure, ""); err != nil {
+					t.Fatalf("close: %v", err)
 				}
 			case "json":
 				wantStatus := p.status

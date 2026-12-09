@@ -13,6 +13,7 @@ import (
 
 	"local/unfurl/internal/repo/remotehttp"
 	"local/unfurl/internal/usecase/adblock"
+	"local/unfurl/internal/usecase/chat"
 )
 
 type stubLauncher struct{ err error }
@@ -29,6 +30,7 @@ func newTestEngine(upstream *httptest.Server, launcher adblock.Launcher) *gin.En
 	return NewRouter(http.NotFoundHandler(), Deps{
 		AdBlock:       newTestService(remotehttp.New(upstream.Client()), launcher),
 		Subscriptions: newTestSubscriptionService(),
+		Chat:          chat.NewHub(20),
 	})
 }
 
