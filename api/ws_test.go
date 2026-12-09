@@ -217,7 +217,7 @@ func TestChatSocketRejectsBadFrames(t *testing.T) {
 
 	bad := []string{
 		"not json",
-		`{"type":"ping"}`,
+		`{"type":"join"}`,
 		`{"type":"message","text":"   "}`,
 		`{"type":"message","text":"` + strings.Repeat("字", 2001) + `"}`,
 	}
@@ -247,5 +247,26 @@ func TestChatSocketHubClose(t *testing.T) {
 
 	if code := readCloseCode(t, conn); code != chat.CloseGoingAway {
 		t.Fatalf("close code = %d, want %d", code, chat.CloseGoingAway)
+	}
+}
+
+func TestChatSocketPingPong(t *testing.T) {
+	server, _ := chatServer(t, 20)
+
+	conn := dialChat(t, server, "client-a", "甲")
+	readFrame[welcomeFrame](t, conn)
+	readFrame[membersFrame](t, conn)
+
+	writeFrame(t, conn, `{"type":"ping"}`)
+
+	pong := readFrame[map[string]string](t, conn)
+	if pong["type"] != "pong" {
+		t.Fatalf("pong frame = %+v", pong)
+	}
+
+	writeFrame(t, conn, `{"type":"message","text":"还在"}`)
+	msg := readFrame[messageFrame](t, conn)
+	if msg.Text != "还在" {
+		t.Fatalf("message after ping = %+v", msg)
 	}
 }

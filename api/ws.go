@@ -70,8 +70,12 @@ type errorFrame struct {
 }
 
 type incomingFrame struct {
-	Type string `json:"type"` // 只接受 "message"
+	Type string `json:"type"` // "message" or "ping"
 	Text string `json:"text"`
+}
+
+type pongFrame struct {
+	Type string `json:"type"` // "pong"
 }
 
 // chatSocket upgrades one connection and runs its read loop until it ends.
@@ -165,7 +169,21 @@ func readChatMessages(hub *chat.Hub, conn *websocket.Conn, ws *wsConn, id, name 
 		}
 
 		var incoming incomingFrame
-		if err := json.Unmarshal(data, &incoming); err != nil || incoming.Type != "message" {
+		if err := json.Unmarshal(data, &incoming); err != nil {
+			if !sendChatError(ws, "chat_bad_message", "消息格式不对") {
+				return
+			}
+			continue
+		}
+
+		if incoming.Type == "ping" {
+			payload := encodeFrame(pongFrame{Type: "pong"})
+			if payload == nil || ws.Send(payload) != nil {
+				return
+			}
+			continue
+		}
+		if incoming.Type != "message" {
 			if !sendChatError(ws, "chat_bad_message", "消息格式不对") {
 				return
 			}

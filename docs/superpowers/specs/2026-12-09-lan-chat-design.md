@@ -53,13 +53,15 @@
 {"type":"welcome","self":{"id":"a1b2","name":"张三"},"members":[{"id":"a1b2","name":"张三"}]}
 {"type":"members","members":[...],"notice":"李四 加入了聊天"}
 {"type":"message","id":"...","from":{"id":"a1b2","name":"张三"},"text":"你好","ts":1765300000000}
+{"type":"pong"}
 {"type":"error","code":"chat_full","message":"房间已满"}
 ```
 
-客户端 → 服务端只有一种：
+客户端 → 服务端两种：
 
 ```json
 {"type":"message","text":"你好"}
+{"type":"ping"}
 ```
 
 `id`、`from`、`ts` 一律由服务端生成，不信任客户端。`ts` 是 `UnixMilli`。
@@ -86,7 +88,10 @@
 
 ### 前端连接模块
 
-文件 `frontend/src/lib/lan-chat.ts`，导出 `createLanChat`，不依赖 React，不渲染任何东西：
+两个文件，都不依赖 React、不渲染任何东西：
+
+- `frontend/src/lib/lan-chat.ts`：`createLanChat` 工厂，一条连接的全部状态机。
+- `frontend/src/lib/lan-chat-session.ts`：应用级单例，`startLanChat()` 在 `main.tsx` 启动时调用一次，和当前路由无关；对外提供 `subscribeLanChat`、`getLanChatSnapshot`、`sendLanChatMessage`、`stopLanChat`，供后续 UI 直接订阅。
 
 ```ts
 export type LanChatState = 'connecting' | 'open' | 'reconnecting' | 'closed'
@@ -103,8 +108,10 @@ export function createLanChat(options: {
 ```
 
 - URL：`API_BASE.replace(/^http/, 'ws')`，拼 `/api/ws`，`id` 和 `name` 都 `encodeURIComponent`。`API_BASE` 已经区分 Wails 回环与浏览器 `location.origin`，不要另写。
-- `id` 由模块用 `crypto.randomUUID()` 生成，存在 `localStorage` 的 `lan-chat:id`，跨会话稳定；昵称由调用方传入，模块不存。改昵称就是同一 ID 重新连。
+- `id` 用 `nanoid` 的自定义字母表生成 12 位小写字母数字，存在 `localStorage` 的 `lan-chat:id`，跨会话稳定。不用 `crypto.randomUUID()`：局域网用 `http://<IP>:12138` 打开时不是安全上下文，那个 API 不存在。
+- 默认昵称 `设备-` 加 ID 前 4 位，存在 `lan-chat:name`；以后 UI 改昵称覆盖同一个 key，再用同一 ID 重连。
 - 重连：1s 起，翻倍，封顶 10s；收到 `chat_full` 错误帧后停止重连并把状态置为 `closed`，由调用方决定是否重试。
+- 心跳：每 15s 发一条 `{"type":"ping"}`；超过 30s 没有收到任何帧就主动 `close()`，交给重连逻辑。服务端的 30s WS ping 浏览器会自动回 pong，JS 看不到，所以应用层心跳单独存在。
 - 错误不弹 toast、不打印到控制台，全部经 `onState` 交给调用方——模块本身不带交互。
 - 组件卸载式关闭：`close()` 主动断开、取消重连定时器、状态置 `closed`，不再重连。
 
@@ -121,7 +128,7 @@ export function createLanChat(options: {
 ## 测试
 
 - `internal/usecase/chat`：两个客户端加入后广播都能收到；`Leave` 后 `members` 不再包含；慢消费者被移出且不影响其他人；`Close` 后所有连接被关；同一 ID 重连顶替旧连接；收到消息后不保留任何副本，断开重连拿不到旧消息。
-- `api/ws_test.go`：`httptest.NewServer` + `websocket.Dial` 走真实握手，断言收到 `welcome`、发一条消息后双方都收到、无 `Upgrade` 头返回 400 信封、姓名非法返回 400。
+- `api/ws_test.go`：`httptest.NewServer` + `websocket.Dial` 走真实握手，断言收到 `welcome`、发一条消息后双方都收到、`ping` 收到 `pong`、无 `Upgrade` 头返回 400 信封、姓名非法返回 400。
 - 满员：连满 20 个后第 21 个收到 `chat_full` 帧和 4001 close，前 20 个不受影响。
 - `api/protocol_test.go`：`apiProbe` 增加 `want: "upgrade"`，通用循环跳过它，用真 server 断言 101。满员不产生 HTTP 错误码，`protocolCodes` 不新增。
 - 前端：`pnpm typecheck`、`pnpm format`。连接模块没有调用方，用 `wscat` 或临时脚本按同样的 URL 和消息格式验证，验证完删掉脚本。
