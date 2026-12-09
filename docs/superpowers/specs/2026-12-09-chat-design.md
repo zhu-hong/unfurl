@@ -92,7 +92,9 @@
 两个文件，都不依赖 React、不渲染任何东西：
 
 - `frontend/src/lib/chat.ts`：`createChat` 工厂，一条连接的全部状态机。
-- `frontend/src/lib/chat-session.ts`：应用级单例，`startChat()` 在 `main.tsx` 启动时调用一次，和当前路由无关；对外提供 `subscribeChat`、`getChatSnapshot`、`sendChatMessage`、`stopChat`，供后续 UI 直接订阅。
+- `frontend/src/lib/chat-session.ts`：应用级单例，`startChat()` 在 `main.tsx` 启动时调用一次，和当前路由无关；对外提供 `subscribeChatMessages`、`sendChatMessage`、`startChat`、`restartChat`、`stopChat`。
+- `frontend/src/lib/chat-store.ts`：zustand store，保存 `state`、`error`、`members`、`notice`，状态点和后续聊天页共读这一份。
+- `frontend/src/components/layout/chat-status.tsx`：右下角状态点，挂在 `AppShell` 里。
 
 ```ts
 export type ChatState = 'connecting' | 'open' | 'reconnecting' | 'closed'
@@ -115,6 +117,16 @@ export function createChat(options: {
 - 心跳：每 15s 发一条 `{"type":"ping"}`；超过 30s 没有收到任何帧就主动 `close()`，交给重连逻辑。服务端的 30s WS ping 浏览器会自动回 pong，JS 看不到，所以应用层心跳单独存在。
 - 错误不弹 toast：连接异常全部经 `onState` 交给调用方，预期的底层异常（存储不可写、帧解析失败、发送失败）用 `console.warn` 带原始错误记录，模块本身不带交互。
 - 组件卸载式关闭：`close()` 主动断开、取消重连定时器、状态置 `closed`，不再重连。
+
+### 右下角状态点
+
+固定右下角 `fixed right-3 bottom-3`，只渲染一个 `size-2` 的圆点，不写任何文字：
+
+- 已连接：绿色（`--status-online`）。
+- 连接中、重连中：灰色（`--muted-foreground`）。
+- 已断开：危险色（`--destructive`）。
+
+点击圆点打开 Popover：状态文案、自己的昵称、成员列表（标出「你」）、错误原因，以及 `closed` 时的「重新连接」按钮。不弹 toast，状态变化只体现在颜色上。
 
 ### 不在这一版做
 

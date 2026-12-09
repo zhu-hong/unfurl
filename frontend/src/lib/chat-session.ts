@@ -1,31 +1,27 @@
 import {
-	type ChatError,
 	type ChatHandle,
-	type ChatMember,
 	type ChatMessage,
-	type ChatState,
 	createChat,
 	getOrCreateClientID,
 } from './chat'
+import { applyChatSnapshot } from './chat-store'
 
 const NAME_KEY = 'chat:name'
 const DEFAULT_NAME_PREFIX = '设备-'
 
-export type ChatSnapshot = {
-	state: ChatState
-	error?: ChatError
-	members: ChatMember[]
-	notice?: string
-}
-
-export type ChatListener = (
-	snapshot: ChatSnapshot,
-	message?: ChatMessage,
-) => void
+const messageListeners = new Set<(message: ChatMessage) => void>()
 
 let handle: ChatHandle | null = null
-let snapshot: ChatSnapshot = { state: 'closed', members: [] }
-const listeners = new Set<ChatListener>()
+
+// 消息不存内存，只转发给当前订阅者；连接状态和成员表进 store。
+export function subscribeChatMessages(
+	listener: (message: ChatMessage) => void,
+): () => void {
+	messageListeners.add(listener)
+	return () => {
+		messageListeners.delete(listener)
+	}
+}
 
 // getOrCreateName 给启动即连一个可读的默认昵称；以后 UI 改昵称时覆盖同一个 key。
 export function getOrCreateName(): string {
@@ -43,26 +39,6 @@ export function getOrCreateName(): string {
 	}
 }
 
-function publish(next: Partial<ChatSnapshot>, message?: ChatMessage): void {
-	snapshot = { ...snapshot, ...next }
-	for (const listener of listeners) {
-		listener(snapshot, message)
-	}
-}
-
-// subscribeChat 立即回调一次当前快照，之后每次状态或成员变化再回调。
-export function subscribeChat(listener: ChatListener): () => void {
-	listeners.add(listener)
-	listener(snapshot)
-	return () => {
-		listeners.delete(listener)
-	}
-}
-
-export function getChatSnapshot(): ChatSnapshot {
-	return snapshot
-}
-
 export function sendChatMessage(text: string): boolean {
 	return handle?.send(text) ?? false
 }
@@ -75,14 +51,26 @@ export function startChat(): void {
 
 	handle = createChat({
 		name: getOrCreateName(),
-		onMessage: (message) => publish({}, message),
-		onMembers: (members, notice) => publish({ members, notice }),
-		onState: (state, error) => publish({ state, error }),
+		onMessage: (message) => {
+			for (const listener of messageListeners) {
+				listener(message)
+			}
+		},
+		onMembers: (members, notice) => applyChatSnapshot({ members, notice }),
+		onState: (state, error) => applyChatSnapshot({ state, error }),
 	})
+}
+
+// restartChat 给面板的「重新连接」用：断掉当前连接再按同一身份重连。
+export function restartChat(): void {
+	handle?.close()
+	handle = null
+	applyChatSnapshot({ state: 'connecting', error: undefined })
+	startChat()
 }
 
 export function stopChat(): void {
 	handle?.close()
 	handle = null
-	publish({ state: 'closed' })
+	applyChatSnapshot({ state: 'closed' })
 }

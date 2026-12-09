@@ -32,6 +32,7 @@
 	--color-border: var(--border);
 	--color-destructive: var(--destructive);
 	--color-destructive-foreground: var(--destructive-foreground);
+	--color-status-online: var(--status-online);
 	--color-accent-foreground: var(--accent-foreground);
 	--color-accent: var(--accent);
 	--color-muted-foreground: var(--muted-foreground);
@@ -88,6 +89,8 @@
 	--accent-foreground: oklch(0.3008 0.0502 351.1);
 	--destructive: oklch(0.5496 0.1706 26.91);
 	--destructive-foreground: oklch(0.985 0.0041 91.45);
+	/* 聊天连接状态点：只有已连接用绿色，其余复用 muted / destructive */
+	--status-online: oklch(0.62 0.16 152);
 	--border: oklch(0.897 0.0127 75.36);
 	--input: oklch(0.897 0.0127 75.36);
 	--ring: oklch(0.5803 0.2001 356.07);
@@ -128,6 +131,7 @@
 	--accent-foreground: oklch(0.9505 0.0101 345.42);
 	--destructive: oklch(0.67 0.1695 27.23);
 	--destructive-foreground: oklch(0.985 0.0041 91.45);
+	--status-online: oklch(0.72 0.15 152);
 	--border: oklch(1 0 0 / 12%);
 	--input: oklch(1 0 0 / 16%);
 	--ring: oklch(0.7193 0.1602 355.77);

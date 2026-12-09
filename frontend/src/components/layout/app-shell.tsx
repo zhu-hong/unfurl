@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { CommandMenu } from '@/components/command/command-menu'
 import { AppHeader } from '@/components/layout/app-header'
 import { AppSidebar } from '@/components/layout/app-sidebar'
+import { ChatStatus } from '@/components/layout/chat-status'
 import { SettingsDialog } from '@/components/settings/settings-dialog'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/toast'
@@ -126,6 +127,7 @@ export function AppShell() {
 				</SidebarInset>
 				<CommandMenu open={commandOpen} onOpenChange={setCommandOpen} />
 				<SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+				<ChatStatus />
 			</SidebarProvider>
 		</Toaster>
 	)
