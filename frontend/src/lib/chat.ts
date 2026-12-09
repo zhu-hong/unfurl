@@ -21,6 +21,7 @@ export type ChatMessage = {
 	id: string
 	from: ChatMember
 	text: string
+	ts: number
 }
 
 export type ChatError = {
@@ -178,6 +179,7 @@ export function createChat(options: ChatOptions): ChatHandle {
 						id: frame.id,
 						from: frame.from,
 						text: frame.text,
+						ts: frame.ts,
 					})
 					break
 				case 'pong':
