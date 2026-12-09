@@ -1,51 +1,51 @@
 import { customAlphabet } from 'nanoid'
 import { API_BASE } from '@/config/app'
 
-const ID_KEY = 'lan-chat:id'
+const ID_KEY = 'chat:id'
 const TEXT_LIMIT = 2000
 const RECONNECT_MIN_MS = 1000
 const RECONNECT_MAX_MS = 10000
 const HEARTBEAT_INTERVAL_MS = 15000
 const HEARTBEAT_TIMEOUT_MS = 30000
 
-export type LanChatState = 'connecting' | 'open' | 'reconnecting' | 'closed'
+export type ChatState = 'connecting' | 'open' | 'reconnecting' | 'closed'
 
-export type LanChatMember = {
+export type ChatMember = {
 	id: string
 	name: string
 }
 
-export type LanChatMessage = {
+export type ChatMessage = {
 	id: string
-	from: LanChatMember
+	from: ChatMember
 	text: string
 }
 
-export type LanChatError = {
+export type ChatError = {
 	code: string
 	message: string
 }
 
-export type LanChatOptions = {
+export type ChatOptions = {
 	name: string
-	onMessage: (message: LanChatMessage) => void
-	onMembers: (members: LanChatMember[], notice?: string) => void
-	onState: (state: LanChatState, error?: LanChatError) => void
+	onMessage: (message: ChatMessage) => void
+	onMembers: (members: ChatMember[], notice?: string) => void
+	onState: (state: ChatState, error?: ChatError) => void
 }
 
-export type LanChatHandle = {
+export type ChatHandle = {
 	send: (text: string) => boolean
 	close: () => void
 }
 
 // 服务端下发的帧。error 只出现在连接内的协议错误，握手失败仍是 HTTP 信封。
 type ServerFrame =
-	| { type: 'welcome'; self: LanChatMember; members: LanChatMember[] }
-	| { type: 'members'; members: LanChatMember[]; notice?: string }
+	| { type: 'welcome'; self: ChatMember; members: ChatMember[] }
+	| { type: 'members'; members: ChatMember[]; notice?: string }
 	| {
 			type: 'message'
 			id: string
-			from: LanChatMember
+			from: ChatMember
 			text: string
 			ts: number
 	  }
@@ -67,7 +67,7 @@ export function getOrCreateClientID(): string {
 		localStorage.setItem(ID_KEY, id)
 		return id
 	} catch (error) {
-		console.warn('lan-chat: 无法读写 localStorage，本次会话使用临时 ID', error)
+		console.warn('chat: 无法读写 localStorage，本次会话使用临时 ID', error)
 		return newClientID()
 	}
 }
@@ -76,14 +76,14 @@ function parseFrame(raw: string): ServerFrame | null {
 	try {
 		return JSON.parse(raw) as ServerFrame
 	} catch (error) {
-		console.warn('lan-chat: 无法解析服务端帧', error, raw)
+		console.warn('chat: 无法解析服务端帧', error, raw)
 		return null
 	}
 }
 
-// createLanChat 维护一条到 /api/ws 的连接：建连、心跳、退避重连、收发回调。
+// createChat 维护一条到 /api/ws 的连接：建连、心跳、退避重连、收发回调。
 // 它不渲染任何东西，也不弹提示，所有结果都通过回调交给调用方。
-export function createLanChat(options: LanChatOptions): LanChatHandle {
+export function createChat(options: ChatOptions): ChatHandle {
 	const clientId = getOrCreateClientID()
 
 	let socket: WebSocket | null = null
@@ -118,7 +118,7 @@ export function createLanChat(options: LanChatOptions): LanChatHandle {
 			try {
 				ws.send(JSON.stringify({ type: 'ping' }))
 			} catch (error) {
-				console.warn('lan-chat: 心跳发送失败', error)
+				console.warn('chat: 心跳发送失败', error)
 				ws.close()
 			}
 		}, HEARTBEAT_INTERVAL_MS)
@@ -205,7 +205,7 @@ export function createLanChat(options: LanChatOptions): LanChatHandle {
 
 		// 浏览器不暴露握手状态和原因，细节只能等 onclose；这里只留下原始事件。
 		current.onerror = (event) => {
-			console.warn('lan-chat: 连接出错', event)
+			console.warn('chat: 连接出错', event)
 		}
 	}
 
@@ -221,7 +221,7 @@ export function createLanChat(options: LanChatOptions): LanChatHandle {
 			socket.send(JSON.stringify({ type: 'message', text: trimmed }))
 			return true
 		} catch (error) {
-			console.warn('lan-chat: 发送失败', error)
+			console.warn('chat: 发送失败', error)
 			return false
 		}
 	}

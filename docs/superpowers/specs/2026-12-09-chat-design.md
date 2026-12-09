@@ -90,26 +90,26 @@
 
 两个文件，都不依赖 React、不渲染任何东西：
 
-- `frontend/src/lib/lan-chat.ts`：`createLanChat` 工厂，一条连接的全部状态机。
-- `frontend/src/lib/lan-chat-session.ts`：应用级单例，`startLanChat()` 在 `main.tsx` 启动时调用一次，和当前路由无关；对外提供 `subscribeLanChat`、`getLanChatSnapshot`、`sendLanChatMessage`、`stopLanChat`，供后续 UI 直接订阅。
+- `frontend/src/lib/chat.ts`：`createChat` 工厂，一条连接的全部状态机。
+- `frontend/src/lib/chat-session.ts`：应用级单例，`startChat()` 在 `main.tsx` 启动时调用一次，和当前路由无关；对外提供 `subscribeChat`、`getChatSnapshot`、`sendChatMessage`、`stopChat`，供后续 UI 直接订阅。
 
 ```ts
-export type LanChatState = 'connecting' | 'open' | 'reconnecting' | 'closed'
-export type LanChatMember = { id: string; name: string }
-export type LanChatMessage = { id: string; from: LanChatMember; text: string; ts: number }
-export type LanChatError = { code: string; message: string }
+export type ChatState = 'connecting' | 'open' | 'reconnecting' | 'closed'
+export type ChatMember = { id: string; name: string }
+export type ChatMessage = { id: string; from: ChatMember; text: string; ts: number }
+export type ChatError = { code: string; message: string }
 
-export function createLanChat(options: {
+export function createChat(options: {
   name: string
-  onMessage: (message: LanChatMessage) => void
-  onMembers: (members: LanChatMember[], notice?: string) => void
-  onState: (state: LanChatState, error?: LanChatError) => void
+  onMessage: (message: ChatMessage) => void
+  onMembers: (members: ChatMember[], notice?: string) => void
+  onState: (state: ChatState, error?: ChatError) => void
 }): { send: (text: string) => boolean; close: () => void }
 ```
 
 - URL：`API_BASE.replace(/^http/, 'ws')`，拼 `/api/ws`，`id` 和 `name` 都 `encodeURIComponent`。`API_BASE` 已经区分 Wails 回环与浏览器 `location.origin`，不要另写。
-- `id` 用 `nanoid` 的自定义字母表生成 12 位小写字母数字，存在 `localStorage` 的 `lan-chat:id`，跨会话稳定。不用 `crypto.randomUUID()`：局域网用 `http://<IP>:12138` 打开时不是安全上下文，那个 API 不存在。
-- 默认昵称 `设备-` 加 ID 前 4 位，存在 `lan-chat:name`；以后 UI 改昵称覆盖同一个 key，再用同一 ID 重连。
+- `id` 用 `nanoid` 的自定义字母表生成 12 位小写字母数字，存在 `localStorage` 的 `chat:id`，跨会话稳定。不用 `crypto.randomUUID()`：局域网用 `http://<IP>:12138` 打开时不是安全上下文，那个 API 不存在。
+- 默认昵称 `设备-` 加 ID 前 4 位，存在 `chat:name`；以后 UI 改昵称覆盖同一个 key，再用同一 ID 重连。
 - 重连：1s 起，翻倍，封顶 10s；收到 `chat_full` 错误帧后停止重连并把状态置为 `closed`，由调用方决定是否重试。
 - 心跳：每 15s 发一条 `{"type":"ping"}`；超过 30s 没有收到任何帧就主动 `close()`，交给重连逻辑。服务端的 30s WS ping 浏览器会自动回 pong，JS 看不到，所以应用层心跳单独存在。
 - 错误不弹 toast、不打印到控制台，全部经 `onState` 交给调用方——模块本身不带交互。
@@ -142,4 +142,4 @@ export function createLanChat(options: {
 
 ## 这一版的边界
 
-连接模块还没有调用方，运行时没有可见效果，只有后端可用。接页面时 `createLanChat` 的签名和帧格式就是现成约定，后端不用动。
+连接模块还没有调用方，运行时没有可见效果，只有后端可用。接页面时 `createChat` 的签名和帧格式就是现成约定，后端不用动。

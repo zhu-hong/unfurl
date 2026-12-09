@@ -5,7 +5,7 @@ import {
 } from '@tanstack/react-router'
 import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
-import { startLanChat } from './lib/lan-chat-session'
+import { startChat } from './lib/chat-session'
 import { routeTree } from './routeTree.gen'
 import './index.css'
 
@@ -36,7 +36,7 @@ function SplashGate() {
 }
 
 // 长连接在应用启动时就建立，和当前路由无关；断线由模块自己重连。
-startLanChat()
+startChat()
 
 createRoot(document.getElementById('root')!).render(
 	<StrictMode>
