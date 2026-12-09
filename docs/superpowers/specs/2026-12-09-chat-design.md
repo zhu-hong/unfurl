@@ -10,13 +10,14 @@
 
 - 后端提供完整可用的单房间 WS 端点，多人连上能实时收发文本，能看到成员上下线。
 - 前端提供一个不渲染任何东西的连接模块：建连、断线重连、收发回调、状态回调。
-- 后端只把 `coder/websocket` 从间接依赖提为直接依赖；前端零新增依赖。
+- 后端把 `coder/websocket` 提为直接依赖；前端只新增 `nanoid`，因为局域网 `http://` 不是安全上下文，`crypto.randomUUID` 不存在。
 - 消息收到就广播，不留任何副本：不落盘、不缓存、不回放。重启、重连、断线期间的消息都看不到。
 
 ## 非目标
 
 - 不做聊天页面、成员列表、输入框、消息气泡，也不注册工具入口。`frontend/src/tools/` 和 `registry.ts` 不动。
 - 不改 `$toolId.tsx` 的容器，不给 `Tool` 加布局字段。壳层和侧边栏对所有访客照旧。
+- 连接在应用入口建立，所以每个打开的页面都是一个成员、占一个名额；没有退出入口（要断只能关页面）。
 - 不支持多房间、私聊、历史消息、图片/文件、已读回执、设备发现（mDNS）。
 - 不做账号体系。身份是前端生成的 ID，昵称只是显示名，同网段任何人都能进。
 
@@ -70,7 +71,7 @@
 
 `internal/usecase/chat.Hub`：
 
-- `map[*Client]struct{}` 加 `sync.Mutex`，`Join`、`Leave`、`Broadcast`、`Members`、`Close`。
+- `map[string]*peer` 加 `sync.Mutex`，`Join`、`Leave`、`Broadcast`、`Members`、`Close`。
 - 身份是 ID，不是连接，也不是昵称。同一个 ID 重连时顶替旧连接：旧连接收到 `Close(4002, "replaced")`，成员表里始终只有一条，消息里的 `from.id` 也不变。
 - Hub 只记 `id → (Conn, 名称)`，`Conn` 是 `Send`/`Close` 两个方法的接口。每条连接的发送队列（cap 32）、写 goroutine 和 5s 写超时都在 `api` 层的 `wsConn` 里，Hub 不 import 任何 WS 库。
 - 广播持锁复制成员快照，对每个成员做非阻塞发送；队列满说明对方卡住，直接断开并移出，不阻塞其他人，关闭码用标准码 `1008`。消息本身不存副本，广播完就丢。
@@ -110,7 +111,7 @@ export function createChat(options: {
 - URL：`API_BASE.replace(/^http/, 'ws')`，拼 `/api/ws`，`id` 和 `name` 都 `encodeURIComponent`。`API_BASE` 已经区分 Wails 回环与浏览器 `location.origin`，不要另写。
 - `id` 用 `nanoid` 的自定义字母表生成 12 位小写字母数字，存在 `localStorage` 的 `chat:id`，跨会话稳定。不用 `crypto.randomUUID()`：局域网用 `http://<IP>:12138` 打开时不是安全上下文，那个 API 不存在。
 - 默认昵称 `设备-` 加 ID 前 4 位，存在 `chat:name`；以后 UI 改昵称覆盖同一个 key，再用同一 ID 重连。
-- 重连：1s 起，翻倍，封顶 10s；收到 `chat_full` 错误帧后停止重连并把状态置为 `closed`，由调用方决定是否重试。
+- 重连：1s 起，翻倍，封顶 10s；收到 `chat_full` 错误帧或关闭码 `4002`（同一身份在别处连上）时停止重连并把状态置为 `closed`，由调用方决定是否重试。非 `chat_full` 的错误帧只更新错误，不改连接状态——服务端回完错误帧不会断连。
 - 心跳：每 15s 发一条 `{"type":"ping"}`；超过 30s 没有收到任何帧就主动 `close()`，交给重连逻辑。服务端的 30s WS ping 浏览器会自动回 pong，JS 看不到，所以应用层心跳单独存在。
 - 错误不弹 toast、不打印到控制台，全部经 `onState` 交给调用方——模块本身不带交互。
 - 组件卸载式关闭：`close()` 主动断开、取消重连定时器、状态置 `closed`，不再重连。
@@ -128,7 +129,7 @@ export function createChat(options: {
 ## 测试
 
 - `internal/usecase/chat`：两个客户端加入后广播都能收到；`Leave` 后 `members` 不再包含；慢消费者被移出且不影响其他人；`Close` 后所有连接被关；同一 ID 重连顶替旧连接；收到消息后不保留任何副本，断开重连拿不到旧消息。
-- `api/ws_test.go`：`httptest.NewServer` + `websocket.Dial` 走真实握手，断言收到 `welcome`、发一条消息后双方都收到、`ping` 收到 `pong`、无 `Upgrade` 头返回 400 信封、姓名非法返回 400。
+- `api/ws_test.go`：`httptest.NewServer` + `websocket.Dial` 走真实握手，断言收到 `welcome`、发一条消息后双方都收到、`ping` 收到 `pong`、加入通知文案、一方断开后另一方收到含 `离开了聊天` 的成员帧、无 `Upgrade` 头返回 400 信封、姓名非法返回 400。
 - 满员：连满 20 个后第 21 个收到 `chat_full` 帧和 4001 close，前 20 个不受影响。
 - `api/protocol_test.go`：`apiProbe` 增加 `want: "upgrade"`，通用循环跳过它，用真 server 断言 101。满员不产生 HTTP 错误码，`protocolCodes` 不新增。
 - 前端：`pnpm typecheck`、`pnpm format`。连接模块没有调用方，用 `wscat` 或临时脚本按同样的 URL 和消息格式验证，验证完删掉脚本。

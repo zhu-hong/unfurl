@@ -171,3 +171,19 @@ func TestCloseClosesAll(t *testing.T) {
 		t.Fatalf("members after Close = %+v, want empty", got)
 	}
 }
+
+func TestLeaveRemovesCurrentConn(t *testing.T) {
+	h := NewHub(20)
+	conn := &fakeConn{}
+	if _, _, err := h.Join("client-a", "甲", conn); err != nil {
+		t.Fatalf("join: %v", err)
+	}
+
+	members, changed := h.Leave("client-a", conn)
+	if !changed {
+		t.Fatal("leaving with the current conn did not remove it")
+	}
+	if len(members) != 0 {
+		t.Fatalf("members = %+v, want empty", members)
+	}
+}

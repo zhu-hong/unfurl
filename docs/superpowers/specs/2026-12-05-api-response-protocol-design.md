@@ -110,7 +110,7 @@ body 的 Content-Type 不是 `application/json` 的端点属于例外，目前�
 - **非 2xx 时仍然返回 JSON 错误信封**。上游挂了就是 502 + `adblock_upstream_error`，播放器拿到非 2xx 自行处理。错误路径不留口子，否则同一个端点有两个失败格式。
 - 例外在测试里显式登记（见 5.7），不写进生产代码的运行时判断。
 
-`GET /api/ws` 是第三种例外：成功时返回 101 Switching Protocols，既不是 2xx 也不是错误信封。握手阶段的失败（缺 `Upgrade` 头、`id` 或 `name` 不合法、满员以外的拒绝）仍返回 400 + 错误信封；升级之后的错误走 WS 的 `error` 帧，不套 HTTP 协议。满员在升级后发 `chat_full` 帧再用 4001 关闭，因为浏览器的 WebSocket API 读不到握手响应的状态码。
+`GET /api/ws` 是第三种例外：成功时返回 101 Switching Protocols，既不是 2xx 也不是错误信封。握手阶段的失败中，缺 `Upgrade` 头、`id` 或 `name` 不合法返回 400 + 错误信封；`websocket.Accept` 自己拒掉的握手（缺 `Sec-WebSocket-Key` 等）由库写纯文本响应，不套信封；升级之后的错误走 WS 的 `error` 帧，不套 HTTP 协议。满员在升级后发 `chat_full` 帧再用 4001 关闭，因为浏览器的 WebSocket API 读不到握手响应的状态码。
 
 ### 5.5 路由层缺口
 

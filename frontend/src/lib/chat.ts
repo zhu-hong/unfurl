@@ -7,6 +7,8 @@ const RECONNECT_MIN_MS = 1000
 const RECONNECT_MAX_MS = 10000
 const HEARTBEAT_INTERVAL_MS = 15000
 const HEARTBEAT_TIMEOUT_MS = 30000
+// 服务端顶替旧连接时用的关闭码，见 usecase/chat 的 CloseReplaced。
+const REPLACED_CLOSE_CODE = 4002
 
 export type ChatState = 'connecting' | 'open' | 'reconnecting' | 'closed'
 
@@ -87,11 +89,17 @@ export function createChat(options: ChatOptions): ChatHandle {
 	const clientId = getOrCreateClientID()
 
 	let socket: WebSocket | null = null
+	let state: ChatState = 'closed'
 	let closed = false
 	let stoppedByServer = false
 	let retryDelay = RECONNECT_MIN_MS
 	let retryTimer: ReturnType<typeof setTimeout> | null = null
 	let heartbeatTimer: ReturnType<typeof setInterval> | null = null
+
+	const setState = (next: ChatState, error?: ChatError) => {
+		state = next
+		options.onState(next, error)
+	}
 
 	const stopHeartbeat = () => {
 		if (heartbeatTimer !== null) {
@@ -133,7 +141,7 @@ export function createChat(options: ChatOptions): ChatHandle {
 			return
 		}
 
-		options.onState('connecting')
+		setState('connecting')
 
 		const base = API_BASE.replace(/^http/, 'ws')
 		const url = `${base}/api/ws?id=${encodeURIComponent(clientId)}&name=${encodeURIComponent(options.name)}`
@@ -159,7 +167,7 @@ export function createChat(options: ChatOptions): ChatHandle {
 			switch (frame.type) {
 				case 'welcome':
 					retryDelay = RECONNECT_MIN_MS
-					options.onState('open')
+					setState('open')
 					options.onMembers(frame.members)
 					break
 				case 'members':
@@ -177,16 +185,16 @@ export function createChat(options: ChatOptions): ChatHandle {
 				case 'error':
 					if (frame.code === 'chat_full') {
 						stoppedByServer = true
+						setState('closed', { code: frame.code, message: frame.message })
+					} else {
+						// 服务端回完错误帧还会继续读，连接没断，别把它报成已关闭。
+						setState(state, { code: frame.code, message: frame.message })
 					}
-					options.onState('closed', {
-						code: frame.code,
-						message: frame.message,
-					})
 					break
 			}
 		}
 
-		current.onclose = () => {
+		current.onclose = (event) => {
 			stopHeartbeat()
 			if (socket === current) {
 				socket = null
@@ -195,7 +203,17 @@ export function createChat(options: ChatOptions): ChatHandle {
 				return
 			}
 
-			options.onState('reconnecting')
+			// 同一身份在另一个窗口连上会把这条顶掉；再重连只会互相踢，停下来。
+			if (event.code === REPLACED_CLOSE_CODE) {
+				stoppedByServer = true
+				setState('closed', {
+					code: 'chat_replaced',
+					message: '同一身份已在另一个窗口连接',
+				})
+				return
+			}
+
+			setState('reconnecting')
 			retryTimer = setTimeout(() => {
 				retryTimer = null
 				connect()
@@ -240,7 +258,7 @@ export function createChat(options: ChatOptions): ChatHandle {
 		socket?.close()
 		socket = null
 
-		options.onState('closed')
+		setState('closed')
 	}
 
 	connect()
