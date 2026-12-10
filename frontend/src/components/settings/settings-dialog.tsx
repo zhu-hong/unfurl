@@ -8,9 +8,14 @@ import { useIsMobile } from '@/hooks/use-mobile'
 type SettingsDialogProps = {
 	open: boolean
 	onOpenChange: (open: boolean) => void
+	initialSectionId?: string
 }
 
-export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
+export function SettingsDialog({
+	open,
+	onOpenChange,
+	initialSectionId,
+}: SettingsDialogProps) {
 	// 每次打开都回到第一个分类，避免上次停在边缘分区
 	const [activeId, setActiveId] = useState(settingsSections[0].id)
 	const activeSection =
@@ -21,9 +26,9 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
 
 	useEffect(() => {
 		if (open) {
-			setActiveId(settingsSections[0].id)
+			setActiveId(initialSectionId ?? settingsSections[0].id)
 		}
-	}, [open])
+	}, [open, initialSectionId])
 
 	const tabItems = settingsSections.map(({ id, label, icon: Icon }) => (
 		<TabsTrigger

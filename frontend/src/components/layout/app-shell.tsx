@@ -44,6 +44,7 @@ function readSidebarOpen(): boolean {
 export function AppShell() {
 	const [commandOpen, setCommandOpen] = useState(false)
 	const [settingsOpen, setSettingsOpen] = useState(false)
+	const [settingsSection, setSettingsSection] = useState<string>()
 	const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth)
 	const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen)
 	const [resizing, setResizing] = useState(false)
@@ -69,6 +70,11 @@ export function AppShell() {
 			console.warn('保存侧边栏展开状态失败', cause)
 		}
 	}, [sidebarOpen])
+
+	const openSettings = (sectionId?: string) => {
+		setSettingsSection(sectionId)
+		setSettingsOpen(true)
+	}
 
 	const startResize = (event: ReactPointerEvent) => {
 		event.preventDefault()
@@ -115,10 +121,7 @@ export function AppShell() {
 					} as React.CSSProperties
 				}
 			>
-				<AppSidebar
-					onOpenSettings={() => setSettingsOpen(true)}
-					onResizeStart={startResize}
-				/>
+				<AppSidebar onOpenSettings={openSettings} onResizeStart={startResize} />
 				<SidebarInset className="h-svh overflow-hidden">
 					<AppHeader onOpenCommand={() => setCommandOpen(true)} />
 					<div className="min-h-0 flex-1 overflow-auto">
@@ -126,7 +129,11 @@ export function AppShell() {
 					</div>
 				</SidebarInset>
 				<CommandMenu open={commandOpen} onOpenChange={setCommandOpen} />
-				<SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+				<SettingsDialog
+					open={settingsOpen}
+					onOpenChange={setSettingsOpen}
+					initialSectionId={settingsSection}
+				/>
 				<ChatStatus />
 			</SidebarProvider>
 		</Toaster>

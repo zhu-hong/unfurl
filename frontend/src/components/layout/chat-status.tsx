@@ -1,5 +1,4 @@
 import { cn } from 'cn'
-import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
 	Popover,
@@ -9,9 +8,10 @@ import {
 	PopoverTitle,
 	PopoverTrigger,
 } from '@/components/ui/popover'
-import { getOrCreateClientID } from '@/lib/chat'
-import { getOrCreateName, restartChat } from '@/lib/chat-session'
+import { UserAvatar } from '@/components/user'
+import { restartChat } from '@/lib/chat-session'
 import { useChatStore } from '@/lib/chat-store'
+import { useUserStore } from '@/lib/user'
 
 const STATE_LABEL = {
 	connecting: '连接中',
@@ -26,10 +26,9 @@ export function ChatStatus() {
 	const state = useChatStore((s) => s.state)
 	const members = useChatStore((s) => s.members)
 	const error = useChatStore((s) => s.error)
-	const [identity] = useState(() => ({
-		id: getOrCreateClientID(),
-		name: getOrCreateName(),
-	}))
+	const identityId = useUserStore((s) => s.id)
+	// 自己由右下角这个入口代表，面板里只列其他设备。
+	const others = members.filter((member) => member.id !== identityId)
 
 	const dot =
 		state === 'open'
@@ -59,28 +58,30 @@ export function ChatStatus() {
 								{error.message}
 							</PopoverDescription>
 						) : (
-							<PopoverDescription>{identity.name}</PopoverDescription>
+							state === 'open' && (
+								<PopoverDescription>
+									{members.length} 台设备在线
+								</PopoverDescription>
+							)
 						)}
 					</PopoverHeader>
-					{members.length > 0 && (
+					{others.length > 0 && (
 						<div className="flex flex-col gap-1.5">
-							<span className="text-xs text-muted-foreground">
-								成员 {members.length}
-							</span>
+							<span className="text-xs text-muted-foreground">其他设备</span>
 							<ul className="flex max-h-48 flex-col gap-1 overflow-auto">
-								{members.map((member) => (
+								{others.map((member) => (
 									<li
 										key={member.id}
 										className="flex items-center gap-2 text-sm"
 									>
-										<span
-											className="size-1.5 shrink-0 rounded-full bg-muted-foreground"
-											aria-hidden="true"
+										<UserAvatar
+											id={member.id}
+											name={member.name}
+											size={20}
+											className="rounded-sm"
+											decorative
 										/>
 										<span className="truncate">{member.name}</span>
-										{member.id === identity.id && (
-											<span className="text-xs text-muted-foreground">你</span>
-										)}
 									</li>
 								))}
 							</ul>

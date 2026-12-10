@@ -1,7 +1,6 @@
-import { customAlphabet } from 'nanoid'
 import { API_BASE } from '@/config/app'
+import { getUser } from '@/lib/user'
 
-const ID_KEY = 'chat:id'
 const TEXT_LIMIT = 2000
 const RECONNECT_MIN_MS = 1000
 const RECONNECT_MAX_MS = 10000
@@ -69,26 +68,6 @@ type ServerFrame =
 	| { type: 'pong' }
 	| { type: 'error'; code: string; message: string }
 
-// 12 位小写字母数字，对上服务端 [A-Za-z0-9-]、8..64 位的规则。
-// 不用 crypto.randomUUID：局域网用 http 打开时不是安全上下文，那个 API 不存在。
-const newClientID = customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 12)
-
-// getOrCreateClientID 取本机持久身份；存不进去也继续用临时值，别让隐私模式卡死连接。
-export function getOrCreateClientID(): string {
-	try {
-		const stored = localStorage.getItem(ID_KEY)
-		if (stored) {
-			return stored
-		}
-		const id = newClientID()
-		localStorage.setItem(ID_KEY, id)
-		return id
-	} catch (error) {
-		console.warn('chat: 无法读写 localStorage，本次会话使用临时 ID', error)
-		return newClientID()
-	}
-}
-
 function parseFrame(raw: string): ServerFrame | null {
 	try {
 		return JSON.parse(raw) as ServerFrame
@@ -101,7 +80,7 @@ function parseFrame(raw: string): ServerFrame | null {
 // createChat 维护一条到 /api/ws 的连接：建连、心跳、退避重连、收发回调。
 // 它不渲染任何东西，也不弹提示，所有结果都通过回调交给调用方。
 export function createChat(options: ChatOptions): ChatHandle {
-	const clientId = getOrCreateClientID()
+	const clientId = getUser().id
 
 	let socket: WebSocket | null = null
 	let state: ChatState = 'closed'

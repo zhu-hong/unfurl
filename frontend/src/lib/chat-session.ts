@@ -1,13 +1,6 @@
-import {
-	type ChatHandle,
-	type ChatMessage,
-	createChat,
-	getOrCreateClientID,
-} from './chat'
+import { type ChatHandle, type ChatMessage, createChat } from './chat'
 import { applyChatSnapshot } from './chat-store'
-
-const NAME_KEY = 'chat:name'
-const DEFAULT_NAME_PREFIX = '设备-'
+import { getUser, useUserStore } from './user'
 
 const messageListeners = new Set<(message: ChatMessage) => void>()
 
@@ -23,22 +16,6 @@ export function subscribeChatMessages(
 	}
 }
 
-// getOrCreateName 给启动即连一个可读的默认昵称；以后 UI 改昵称时覆盖同一个 key。
-export function getOrCreateName(): string {
-	const fallback = DEFAULT_NAME_PREFIX + getOrCreateClientID().slice(0, 4)
-	try {
-		const stored = localStorage.getItem(NAME_KEY)
-		if (stored) {
-			return stored
-		}
-		localStorage.setItem(NAME_KEY, fallback)
-		return fallback
-	} catch (error) {
-		console.warn('chat: 无法读写昵称，使用临时昵称', error)
-		return fallback
-	}
-}
-
 export function sendChatMessage(text: string): boolean {
 	return handle?.send(text) ?? false
 }
@@ -50,7 +27,7 @@ export function startChat(): void {
 	}
 
 	handle = createChat({
-		name: getOrCreateName(),
+		name: getUser().name,
 		onMessage: (message) => {
 			for (const listener of messageListeners) {
 				listener(message)
@@ -61,7 +38,7 @@ export function startChat(): void {
 	})
 }
 
-// restartChat 给面板的「重新连接」用：断掉当前连接再按同一身份重连。
+// restartChat 给面板的「重新连接」和改昵称用：断掉当前连接再按同一身份重连。
 export function restartChat(): void {
 	handle?.close()
 	handle = null
@@ -74,3 +51,10 @@ export function stopChat(): void {
 	handle = null
 	applyChatSnapshot({ state: 'closed' })
 }
+
+// 昵称改了要带新昵称重连：服务端按 id 顶替旧连接，并向其他成员广播新成员表。
+useUserStore.subscribe((state, previous) => {
+	if (state.name !== previous.name && handle) {
+		restartChat()
+	}
+})

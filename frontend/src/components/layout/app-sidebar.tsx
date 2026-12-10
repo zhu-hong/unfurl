@@ -1,8 +1,8 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { Settings } from 'lucide-react'
 import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import appIcon from '@/assets/app-icon-small.svg'
+import { UserDock } from '@/components/layout/user-dock'
 import {
 	Sidebar,
 	SidebarContent,
@@ -31,7 +31,7 @@ async function openExternal(url: string) {
 }
 
 type AppSidebarProps = {
-	onOpenSettings: () => void
+	onOpenSettings: (sectionId?: string) => void
 	onResizeStart: (event: ReactPointerEvent) => void
 }
 
@@ -120,14 +120,7 @@ export function AppSidebar({ onOpenSettings, onResizeStart }: AppSidebarProps) {
 			</SidebarContent>
 
 			<SidebarFooter className="gap-1">
-				<SidebarMenu>
-					<SidebarMenuItem>
-						<SidebarMenuButton tooltip="设置" onClick={onOpenSettings}>
-							<Settings />
-							<span>设置</span>
-						</SidebarMenuButton>
-					</SidebarMenuItem>
-				</SidebarMenu>
+				<UserDock onOpenSettings={onOpenSettings} />
 			</SidebarFooter>
 
 			<div

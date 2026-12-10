@@ -1,7 +1,8 @@
 import type { LucideIcon } from 'lucide-react'
-import { Palette } from 'lucide-react'
+import { Palette, User } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { AppearanceSection } from '@/components/settings/sections/appearance-section'
+import { ProfileSection } from '@/components/settings/sections/profile-section'
 
 export type SettingsSection = {
 	id: string
@@ -21,5 +22,11 @@ export const settingsSections: SettingsSection[] = [
 		label: '外观',
 		icon: Palette,
 		component: AppearanceSection,
+	},
+	{
+		id: 'profile',
+		label: '资料',
+		icon: User,
+		component: ProfileSection,
 	},
 ]
