@@ -323,3 +323,63 @@ func TestChatSocketRejectsBadFile(t *testing.T) {
 		}
 	}
 }
+
+func TestChatSocketRename(t *testing.T) {
+	server, _ := chatServer(t, 20)
+
+	a := dialChat(t, server, "client-a", "甲")
+	readFrame[welcomeFrame](t, a)
+	readFrame[membersFrame](t, a)
+
+	b := dialChat(t, server, "client-b", "乙")
+	readFrame[welcomeFrame](t, b)
+	readFrame[membersFrame](t, b)
+	readFrame[membersFrame](t, a)
+
+	writeFrame(t, a, `{"type":"rename","name":"甲改"}`)
+
+	for name, conn := range map[string]*websocket.Conn{"a": a, "b": b} {
+		frame := readFrame[membersFrame](t, conn)
+		if frame.Notice != "" {
+			t.Fatalf("rename notice for %s = %q, want none", name, frame.Notice)
+		}
+		renamed := false
+		for _, member := range frame.Members {
+			if member.ID == "client-a" && member.Name == "甲改" {
+				renamed = true
+			}
+		}
+		if !renamed {
+			t.Fatalf("members for %s = %+v, want renamed member", name, frame.Members)
+		}
+	}
+
+	writeFrame(t, a, `{"type":"message","kind":"text","text":"改名后"}`)
+	for name, conn := range map[string]*websocket.Conn{"a": a, "b": b} {
+		msg := readFrame[messageFrame](t, conn)
+		if msg.From.ID != "client-a" || msg.From.Name != "甲改" {
+			t.Fatalf("message for %s from = %+v, want the new name", name, msg.From)
+		}
+	}
+}
+
+func TestChatSocketRenameRejectsBadName(t *testing.T) {
+	server, _ := chatServer(t, 20)
+
+	a := dialChat(t, server, "client-a", "甲")
+	readFrame[welcomeFrame](t, a)
+	readFrame[membersFrame](t, a)
+
+	writeFrame(t, a, `{"type":"rename","name":"  "}`)
+	errFrame := readFrame[errorFrame](t, a)
+	if errFrame.Code != "chat_bad_message" {
+		t.Fatalf("error frame = %+v, want chat_bad_message", errFrame)
+	}
+
+	// 连接还在，后续消息按原名字发出。
+	writeFrame(t, a, `{"type":"message","kind":"text","text":"还在"}`)
+	msg := readFrame[messageFrame](t, a)
+	if msg.From.Name != "甲" {
+		t.Fatalf("message from = %+v, want the original name", msg.From)
+	}
+}

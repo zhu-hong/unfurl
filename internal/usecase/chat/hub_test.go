@@ -187,3 +187,39 @@ func TestLeaveRemovesCurrentConn(t *testing.T) {
 		t.Fatalf("members = %+v, want empty", members)
 	}
 }
+
+func TestRenameUpdatesName(t *testing.T) {
+	h := NewHub(20)
+	conn := &fakeConn{}
+	if _, _, err := h.Join("client-a", "旧名", conn); err != nil {
+		t.Fatalf("join: %v", err)
+	}
+
+	members, changed := h.Rename("client-a", conn, "新名")
+	if !changed {
+		t.Fatal("rename reported no change")
+	}
+	if len(members) != 1 || members[0].Name != "新名" {
+		t.Fatalf("members = %+v, want the new name", members)
+	}
+	if got := h.Members(); len(got) != 1 || got[0].Name != "新名" {
+		t.Fatalf("Members() = %+v, want the new name", got)
+	}
+}
+
+func TestRenameIgnoresReplacedConn(t *testing.T) {
+	h := NewHub(20)
+	old := &fakeConn{}
+	if _, _, err := h.Join("client-a", "旧名", old); err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	if _, _, err := h.Join("client-a", "新名", &fakeConn{}); err != nil {
+		t.Fatalf("rejoin: %v", err)
+	}
+	if _, changed := h.Rename("client-a", old, "旧连接改名"); changed {
+		t.Fatal("replaced connection renamed the room")
+	}
+	if got := h.Members(); got[0].Name != "新名" {
+		t.Fatalf("Members() = %+v, want the new connection's name", got)
+	}
+}

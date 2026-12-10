@@ -59,14 +59,17 @@
 {"type":"error","code":"chat_full","message":"房间已满"}
 ```
 
-客户端 → 服务端两种：
+客户端 → 服务端三种：
 
 ```json
 {"type":"message","kind":"text","text":"你好"}
 {"type":"ping"}
+{"type":"rename","name":"新名"}
 ```
 
 `kind` 是消息类型：下行有 `text` 和 `file`，上行只接受 `text`，其他值回 `chat_bad_message`。
+
+`rename` 只改现有连接的显示名：服务端校验 1–24 字，更新 Hub 里这条连接的名字并广播新的成员表，`notice` 留空；不重连、不新建连接。改完之后这条连接发出的消息和离开提示都用新名字。已被顶替的旧连接改名无效。
 
 文件消息只由服务端产生，形状是 `{"kind":"file","file":{"name","size","mime","url"}}`：`name` 是原始文件名，`size` 是字节数，`mime` 是上传时的类型，`url` 是下载地址。文件上传协议还没设计，这一版只定消息形状和这四个字段，字段约束随上传方案一起定。
 
@@ -81,7 +84,7 @@
 - Hub 只记 `id → (Conn, 名称)`，`Conn` 是 `Send`/`Close` 两个方法的接口。每条连接的发送队列（cap 32）、写 goroutine 和 5s 写超时都在 `api` 层的 `wsConn` 里，Hub 不 import 任何 WS 库。
 - 广播持锁复制成员快照，对每个成员做非阻塞发送；队列满说明对方卡住，直接断开并移出，不阻塞其他人，关闭码用标准码 `1008`。消息本身不存副本，广播完就丢。
 - 读循环跑在 handler goroutine 里，读出错就 `Leave` 并关闭连接。
-- 昵称只用于显示，后端原样广播，不去重、不加后缀。昵称可以重复，区分靠 ID；要改昵称时用同一个 ID 重连，服务端顶替旧连接并广播新的成员表。
+- 昵称只用于显示，后端原样广播，不去重、不加后缀。昵称可以重复，区分靠 ID；改昵称走 `rename` 帧，不重连。
 - 连接数上限 20，按 `id` 计。局域网小工具，上限是防误连，不是防攻击。
 - 心跳失败立即 `Leave` 并关闭连接，不留要等三十多秒才消失的幽灵成员。
 
@@ -115,12 +118,13 @@ export function createChat(options: {
   onMessage: (message: ChatMessage) => void
   onMembers: (members: ChatMember[], notice?: string) => void
   onState: (state: ChatState, error?: ChatError) => void
-}): { send: (text: string) => boolean; close: () => void }
+}): { send: (text: string) => boolean; rename: (name: string) => void; close: () => void }
 ```
 
 - URL：`API_BASE.replace(/^http/, 'ws')`，拼 `/api/ws`，`id` 和 `name` 都 `encodeURIComponent`。`API_BASE` 已经区分 Wails 回环与浏览器 `location.origin`，不要另写。
-- `id` 用 `nanoid` 的自定义字母表生成 12 位小写字母数字，存在 `localStorage` 的 `chat:id`，跨会话稳定。不用 `crypto.randomUUID()`：局域网用 `http://<IP>:12138` 打开时不是安全上下文，那个 API 不存在。
-- 默认昵称 `设备-` 加 ID 前 4 位，存在 `chat:name`；以后 UI 改昵称覆盖同一个 key，再用同一 ID 重连。
+- `id` 用 `nanoid` 的自定义字母表生成 12 位小写字母数字，存在 `localStorage` 的 `user:id`（旧 `chat:id` 自动迁移），跨会话稳定。不用 `crypto.randomUUID()`：局域网用 `http://<IP>:12138` 打开时不是安全上下文，那个 API 不存在。
+- 默认昵称 `设备-` 加 ID 前 4 位，存在 `user:name`；昵称在设置里改，`rename` 帧只改显示名，ID 不变。
+- `rename(name)`：更新本地记录，连接打开时发 `rename` 帧；没连上只改本地，下次建连用新名字。
 - 重连：1s 起，翻倍，封顶 10s，不设次数上限，一直试到成功；只有收到 `chat_full` 错误帧或关闭码 `4002`（同一身份在别处连上）才停止并把状态置为 `closed`，由调用方决定是否重试。非 `chat_full` 的错误帧只更新错误，不改连接状态——服务端回完错误帧不会断连。
 - 心跳：每 15s 发一条 `{"type":"ping"}`；超过 30s 没有收到任何帧就主动 `close()`，交给重连逻辑。服务端的 30s WS ping 浏览器会自动回 pong，JS 看不到，所以应用层心跳单独存在。
 - 错误不弹 toast：连接异常全部经 `onState` 交给调用方，预期的底层异常（存储不可写、帧解析失败、发送失败）用 `console.warn` 带原始错误记录，模块本身不带交互。
@@ -135,7 +139,7 @@ export function createChat(options: {
 - 重连中：警告色（`--status-warning`），整个退避重试期间保持这个颜色，不会在连接中/重连中之间闪。
 - 已断开：危险色（`--destructive`）。
 
-点击圆点打开 Popover：状态文案、自己的昵称、成员列表（标出「你」）、错误原因，以及 `closed` 时的「重新连接」按钮。不弹 toast，状态变化只体现在颜色上。
+点击圆点打开 Popover：状态文案、「其余成员」和人数、错误原因，以及 `closed` 时的「重新连接」按钮。自己不出现在列表里，状态行也不显示自己的昵称。不弹 toast，状态变化只体现在颜色上。
 
 ### 不在这一版做
 

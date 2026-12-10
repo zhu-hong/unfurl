@@ -92,6 +92,20 @@ func (h *Hub) Leave(id string, conn Conn) (members []Member, changed bool) {
 	return h.membersLocked(), true
 }
 
+// Rename updates the display name of the connection currently registered under
+// id. A replaced connection must not rename the room, so the conn is checked.
+func (h *Hub) Rename(id string, conn Conn, name string) (members []Member, changed bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	current, ok := h.peers[id]
+	if !ok || current.conn != conn || current.name == name {
+		return h.membersLocked(), false
+	}
+	current.name = name
+	return h.membersLocked(), true
+}
+
 // Members returns a sorted snapshot of the room.
 func (h *Hub) Members() []Member {
 	h.mu.Lock()

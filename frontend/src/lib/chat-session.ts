@@ -52,9 +52,9 @@ export function stopChat(): void {
 	applyChatSnapshot({ state: 'closed' })
 }
 
-// 昵称改了要带新昵称重连：服务端按 id 顶替旧连接，并向其他成员广播新成员表。
+// 昵称改了就在现有连接上发重命名帧；没连上时只改本地，下次建连会用新名字。
 useUserStore.subscribe((state, previous) => {
-	if (state.name !== previous.name && handle) {
-		restartChat()
+	if (state.name !== previous.name) {
+		handle?.rename(state.name)
 	}
 })

@@ -42,6 +42,7 @@ export type ChatOptions = {
 
 export type ChatHandle = {
 	send: (text: string) => boolean
+	rename: (name: string) => void
 	close: () => void
 }
 
@@ -81,6 +82,8 @@ function parseFrame(raw: string): ServerFrame | null {
 // 它不渲染任何东西，也不弹提示，所有结果都通过回调交给调用方。
 export function createChat(options: ChatOptions): ChatHandle {
 	const clientId = getUser().id
+	// 昵称只随连接建连时提交，改名在现有连接上发帧，别断线重连。
+	let currentName = options.name
 
 	let socket: WebSocket | null = null
 	let state: ChatState = 'closed'
@@ -141,7 +144,9 @@ export function createChat(options: ChatOptions): ChatHandle {
 		}
 
 		const base = API_BASE.replace(/^http/, 'ws')
-		const url = `${base}/api/ws?id=${encodeURIComponent(clientId)}&name=${encodeURIComponent(options.name)}`
+		// 建连时先把名字定下来；握手期间改了名，就在 open 后补一帧 rename。
+		const nameForURL = currentName
+		const url = `${base}/api/ws?id=${encodeURIComponent(clientId)}&name=${encodeURIComponent(nameForURL)}`
 		const current = new WebSocket(url)
 		socket = current
 
@@ -149,6 +154,9 @@ export function createChat(options: ChatOptions): ChatHandle {
 
 		current.onopen = () => {
 			markAlive()
+			if (currentName !== nameForURL) {
+				sendRename(currentName)
+			}
 		}
 
 		current.onmessage = (event) => {
@@ -255,6 +263,23 @@ export function createChat(options: ChatOptions): ChatHandle {
 		}
 	}
 
+	const sendRename = (name: string) => {
+		if (!socket || socket.readyState !== WebSocket.OPEN) {
+			return
+		}
+		try {
+			socket.send(JSON.stringify({ type: 'rename', name }))
+		} catch (error) {
+			console.warn('chat: 改名发送失败', error)
+		}
+	}
+
+	// 没连上时只记下名字，下次建连或 open 时再提交。
+	const rename = (name: string) => {
+		currentName = name
+		sendRename(name)
+	}
+
 	const close = () => {
 		if (closed) {
 			return
@@ -274,5 +299,5 @@ export function createChat(options: ChatOptions): ChatHandle {
 
 	connect()
 
-	return { send, close }
+	return { send, rename, close }
 }

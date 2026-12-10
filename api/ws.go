@@ -84,10 +84,11 @@ type errorFrame struct {
 }
 
 type incomingFrame struct {
-	Type string   `json:"type"` // "message" or "ping"
+	Type string   `json:"type"` // "message", "ping" or "rename"
 	Kind string   `json:"kind"` // "text" or "file"
 	Text string   `json:"text"`
 	File *fileDTO `json:"file"`
+	Name string   `json:"name"` // rename only
 }
 
 type pongFrame struct {
@@ -168,13 +169,13 @@ func chatSocket(deps Deps) gin.HandlerFunc {
 		stopPing := startChatPing(conn)
 		defer stopPing()
 
-		readChatMessages(deps.Chat, conn, ws, id, name)
+		readChatMessages(deps.Chat, conn, ws, id, &name)
 	}
 }
 
 // readChatMessages reads frames until the connection ends. A bad frame gets an
 // error frame back and keeps the connection; a write failure ends the loop.
-func readChatMessages(hub *chat.Hub, conn *websocket.Conn, ws *wsConn, id, name string) {
+func readChatMessages(hub *chat.Hub, conn *websocket.Conn, ws *wsConn, id string, name *string) {
 	for {
 		typ, data, err := conn.Read(context.Background())
 		if err != nil {
@@ -199,7 +200,23 @@ func readChatMessages(hub *chat.Hub, conn *websocket.Conn, ws *wsConn, id, name 
 			}
 			continue
 		}
-		frame, ok := newMessageFrame(id, name, incoming)
+		// 改名走原连接：不重连，后面的消息和离开提示都用新名字。
+		if incoming.Type == "rename" {
+			next := strings.TrimSpace(incoming.Name)
+			if !chat.ValidName(next) {
+				if !sendChatError(ws, "chat_bad_message", "昵称不合法") {
+					return
+				}
+				continue
+			}
+			members, changed := hub.Rename(id, ws, next)
+			if changed {
+				*name = next
+				broadcastMembers(hub, members, "")
+			}
+			continue
+		}
+		frame, ok := newMessageFrame(id, *name, incoming)
 		if !ok {
 			if !sendChatError(ws, "chat_bad_message", "消息格式不对") {
 				return
