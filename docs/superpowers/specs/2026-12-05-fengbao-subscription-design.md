@@ -53,13 +53,13 @@
 | 下载内容 | 每条指向本机过滤接口，播放时 Unfurl 要开着 | 用户 |
 | 存储 | 本机 JSON 文件 | 用户（评审时确认保持 JSON） |
 | 更新 | 手动按钮，重新抓页面 | 我方提案 |
-| 下载方式 | Wails 弹原生保存框；浏览器直接打开下载链接 | 用户（实施中第二次改定） |
+| 下载方式 | Wails 弹原生保存框；浏览器直接打开下载链接 | 用户 |
 | m3u 分组 | 不写 `group-title`，条目平铺 | 用户（评审时改定） |
 | 页面解析 | `div.playlist.wbox.bfzym3u8` 里的 `copy_bfzym3u8[]` | 调研结论 |
 
 ## 4. 设计
 
-### 5.1 分层与文件
+### 4.1 分层与文件
 
 ```
 internal/domain/bfzy/                        详情页解析，纯函数
@@ -68,17 +68,15 @@ internal/usecase/subscription/               订阅用例：新增、删除、�
 internal/repo/subscriptions/                 JSON 文件存储
 internal/repo/remotehttp/                    通用远程文本抓取（由 remoteplaylist 改名）
 internal/platform/filesaver/                 原生保存对话框 + 写文件
-internal/service/player.go                  Wails binding：OpenInIINA
+internal/service/player.go                  Wails binding：OpenInIINA、OpenPlayerWindow
 api/subscriptions.go                         HTTP 路由、DTO、错误映射、m3u 下载端点
-frontend/src/lib/player.ts                   Wails binding / IINA 可用性判断
+frontend/src/lib/player.ts                  统一播放入口：IINA → 内置窗口 → 浏览器新窗口
 frontend/src/tools/bf-subscriptions/    页面、接口封装、子组件
 ```
 
 依赖方向照仓库约定：domain 不 import 外层；usecase 只依赖 domain 和自己声明的接口；repo/platform 实现接口；api 只做协议转换；组装只在 `main.go`。
 
-`remoteplaylist` 改名 `remotehttp`：这个抓取器（浏览器 UA、Referer、15 秒超时、最多 5 次重定向、4MB 上限）现在既要抓 m3u8 也要抓 HTML 页面，名字改成中性的。行为不变，`bf-adblock` 用例的接口签名本来就一致，不用动。
-
-### 5.2 页面解析（domain/bfzy）
+### 4.2 页面解析（domain/bfzy）
 
 ```go
 type Episode struct {
@@ -108,7 +106,7 @@ func Parse(body []byte, pageURL *url.URL) (Page, error)
 
 真实页面已验证：`https://bfzy5.tv/index.php/vod/detail/id/161114.html` 的标题是「背后 第二季」，`bfzym3u8` 区块有 27 个复选框，值形如 `20260905第1期$https://v.fengbao14.com/…/index.m3u8`。
 
-### 5.3 数据模型与存储（repo/subscriptions）
+### 4.3 数据模型与存储（repo/subscriptions）
 
 ```go
 type Subscription struct {
@@ -155,7 +153,7 @@ type Subscription struct {
 - 列表按 `CreatedAt` 倒序，新加的在上。
 - ID 用 `crypto/rand` 8 字节十六进制，加 `sub_` 前缀。
 
-### 5.4 用例（usecase/subscription）
+### 4.4 用例（usecase/subscription）
 
 ```go
 type PageSource interface {
@@ -210,7 +208,7 @@ ErrSaveFailed   // 原生保存写文件失败
 
 HTTP 下载的错误仍是 404/500 的 JSON 信封；Wails 保存失败由 `FileSaver` 返回，包成 `ErrSaveFailed`，api 映射成 `subscription_save_failed`。
 
-### 5.5 HTTP 接口
+### 4.5 HTTP 接口
 
 ```
 GET    /api/bf/subscriptions                 列表
@@ -255,7 +253,7 @@ DTO：
 
 - 新路由全部登记到 `api/protocol_test.go` 的 `apiEndpoints`，跑 `go test ./api`。协议测试需要预置一条订阅和假的页面源，保证每个 probe 能成功。现有探针默认成功状态是 200、失败请求是「同一路径不带 body」；这次要补三处：创建返回 201，探针要接受；列表端点没有可构造的失败请求，标记跳过；带 `:id` 的端点在失败用例里换成不存在的 ID。Wails 保存用 JSON 探针，浏览器下载用 `want=raw` 断言 `audio/x-mpegurl`；两者的失败用例都指向不存在的 ID，并仍按 JSON 信封解析。路由覆盖表里的 `:id` 和具体 ID 用模板字段对齐。
 
-### 5.6 两条下载路径
+### 4.6 两条下载路径
 
 **Wails 里**：行内「下载」→ `POST /api/bf/subscriptions/:id/save` → 服务端 `filesaver` 调 `Dialog.SaveFile` → 写文件 → 返回路径。取消返回空 path，不算错误。请求超时放宽到 5 分钟，避免用户选路径时前端先报超时。
 
@@ -263,7 +261,7 @@ DTO：
 
 环境判断：用 `index.html` 注入的 `hasWails`；Wails 运行时 API（如 Clipboard）在 `hasWails` 里动态 import，浏览器走 `navigator.clipboard`。两条路径共用 `Export` 的字节；raw 端点给浏览器（`?inline=1` 给播放器），save 端点只给 Wails。下载链接固定，更新订阅后同一个地址返回新集数，也能直接填进播放器当订阅源。
 
-### 5.7 前端
+### 4.7 前端
 
 注册表加一条：id `bf-subscriptions`，名称「暴风资源订阅」，分组「IPTV」，图标 `ListVideo`，`lazy(() => import('./bf-subscriptions'))`。路由和侧边栏不动。
 
@@ -292,7 +290,7 @@ Wails 里下载会弹系统保存对话框；浏览器里直接打开下载链�
 - 时间显示 timeago（`刚刚` / `3 分钟前` / `昨天` / `上个月`），用 `Intl.RelativeTimeFormat('zh-CN', {numeric:'auto'})`；悬停 title 给 `YYYY-MM-DD HH:mm` 绝对时间；页面每 30 秒刷新一次相对时间。
 - 不新增 shadcn 组件；用已有的 Card/Button/Input/Dialog/Skeleton/Separator。缺了再按项目规则装。
 
-### 5.8 组装
+### 4.8 组装
 
 `main.go`：
 

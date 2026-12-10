@@ -36,7 +36,7 @@ wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CG
 - 图标源是 `build/appicon.png`（矢量源 `build/appicon.svg`）；`build/appicon.icon` 会覆盖它，不要恢复。
 - 前端代码改完必须跑 `cd frontend && pnpm format`，提交前再确认一次（Biome，配置在 `frontend/biome.json`；linter 关闭，只做格式化）。
 - 组件按功能分目录：`layout/`（外壳）、`command/`（命令面板）、`settings/`（设置）、`ui/`（shadcn 原语）；全局 provider 放 `src/providers`。
-- 工具代码放 `frontend/src/tools/<id>/`：页面、接口封装、子组件都收在该目录内，`index.ts` 默认导出页面组件。`src/tools/registry.ts` 只放元信息和 `lazy(() => import('./<id>'))`，新工具不改路由和侧边栏。
+- 内部工具代码放 `frontend/src/tools/<id>/`：页面、接口封装、子组件都收在该目录内，`index.ts` 默认导出页面组件。外链工具不建目录，只在 `src/tools/registry.ts` 登记 `url`。`registry.ts` 只放元信息和 `lazy(() => import('./<id>'))`，新工具不改路由和侧边栏。
 - 捕获到的错误只有两条路：继续抛，或打印到控制台并带上原始错误对象。禁止空 `catch`；预期内的兜底打 `console.warn`，其余打 `console.error`。Go 里同理，不忽略 `err`。
 - 需求优先用成熟开源方案解决：现有依赖、shadcn、常用库能覆盖的，不自己写。要自研或换库时，先说明候选方案、取舍和代价，确认后再动手。
 - 界面组件优先用 shadcn 现成的，不要自己手写控件：缺什么就 `pnpm dlx shadcn@latest add <component>` 装进来，不要用 div 拼一个近似的东西。
@@ -79,7 +79,7 @@ wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CG
 
 - 判断环境用 `index.html` 注入的 `hasWails`，不要靠 `window.runtime` 猜；平台判断统一从 `frontend/src/lib/platform.ts` 取 `isMac`、`isWindows`、`isWailsMac`、`isWailsWindows`，不要在组件里自己读 `navigator.userAgent`。新增的平台判断先加进 platform.ts 再复用。
 - Wails 运行时 API（Clipboard、原生保存等）必须在 `hasWails` 里动态 import，并给浏览器兜底路径；浏览器里没有桥接，不能抛错或静默失败。
-- 平台独有能力（IINA、流量灯位置、原生保存）只在对应平台出现，其他平台给可用的替代（复制地址、直连下载、常规布局）。
+- 平台独有能力（IINA、mac 交通灯间距、原生保存）只在对应平台出现，其他平台给可用的替代（复制地址、直连下载、常规布局）。
 - 后端平台差异用 build tag 或 `runtime.GOOS`，不把 macOS/Windows 专属调用放进共用文件。
 - 改完按三端各过一遍交互和降级，不能只在当前系统验证。
 
@@ -92,9 +92,9 @@ wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CG
 - 例外：Content-Type 非 JSON 的端点（playlist、订阅下载）成功时不套信封，出错时仍返回 JSON 错误信封。
 - 例外：`GET /api/ws` 成功升级为 WebSocket（101）；缺 `Upgrade` 头、`id` 或 `name` 非法时返回 JSON 错误信封；升级后的错误走 WS 帧。
 - 新增或修改 `/api` 路由，必须同步登记到 `api/protocol_test.go` 的 `apiEndpoints`，并跑 `go test ./api`。
-- 前端不直接 fetch，一律走 `frontend/src/lib/http.ts` 的 `request<T>`。
+- 主应用前端不直接 fetch，一律走 `frontend/src/lib/http.ts` 的 `request<T>`；播放器独立页例外，它用 `lib/http-core.ts` 和 `player/playlist.ts` 自己的抓取。
 - 请求失败默认由 `request<T>` 弹 error toast 并抛出 `ApiError`；调用方要就地展示错误时，给 `request<T>` 传第三个参数 `{ silent: true }`，不要两处同时提示。其余调用方只 `await` 成功值。
-- 所有接口返回的绝对地址都按本次请求的主机拼（`api/request.go` 的 `requestBaseURL`），不要写死 `127.0.0.1:12138`，不只是播放器和 m3u。Wails 窗口请求回环，生成的回环地址本机可用；局域网设备请求自己的地址，生成的结果在它那边也能用。`main.go` 不再保留固定的服务地址常量。
+- 所有接口返回的绝对地址都按本次请求的主机拼（`api/request.go` 的 `requestBaseURL`），不要写死 `127.0.0.1:12138`，不只是播放器和 m3u。Wails 窗口请求回环，生成的回环地址本机可用；局域网设备请求自己的地址，生成的结果在它那边也能用。`main.go` 只保留监听端口，不保留对外服务地址常量。
 
 ## 更新
 

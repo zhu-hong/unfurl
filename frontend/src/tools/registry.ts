@@ -2,9 +2,9 @@ import { ListVideo, type LucideIcon, Scissors, Tv } from 'lucide-react'
 import { type ComponentType, lazy } from 'react'
 import { IPTV_ADMIN_URL } from '@/config/iptv'
 
-// One tool is one directory under src/tools/<id>: the page, its API client and
-// its subcomponents live together. The registry only carries what the shell
-// needs to list and route the tool.
+// Internal tools live in src/tools/<id>/ with their page, API client and
+// subcomponents. External tools only carry a URL. The registry holds just what
+// the shell needs to list and route them.
 type ToolMetadata = {
 	id: string
 	name: string

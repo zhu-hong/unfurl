@@ -51,13 +51,13 @@ Unfurl 的前端通过本机 HTTP 服务调用后端：Wails 窗口走回环，�
 
 ## 4. 设计
 
-### 5.1 适用范围
+### 4.1 适用范围
 
 协议覆盖 `/api/**` 下的所有响应，不绑定具体主机。
 
 协议不覆盖：`/healthz`（200 空 body，给启动检查用）、`/favicon.ico`、前端页面资源、`NoRoute` 落给前端处理器的非 API 路径。
 
-### 5.2 成功响应
+### 4.2 成功响应
 
 | 情况 | 状态 | Content-Type | body |
 | --- | --- | --- | --- |
@@ -66,7 +66,7 @@ Unfurl 的前端通过本机 HTTP 服务调用后端：Wails 窗口走回环，�
 
 判定只看状态码。2xx 之外的任何响应都不得被调用方当成业务数据。
 
-### 5.3 错误响应
+### 4.3 错误响应
 
 所有非 2xx 的 JSON 端点统一返回：
 
@@ -100,7 +100,7 @@ Unfurl 的前端通过本机 HTTP 服务调用后端：Wails 窗口走回环，�
 
 前端还会产生四个 code，它们不来自服务端，但拦截器用同一套 `ApiError` 抛出去：`network_error`（连不上服务）、`timeout`（超过 35 秒）、`protocol_error`（响应不符合本协议）、`unknown_error`（错误信封存在但缺 `code`）。
 
-### 5.4 例外端点
+### 4.4 例外端点
 
 body 的 Content-Type 不是 `application/json` 的端点属于例外，目前有两处：`GET /api/bf/adblock/playlist`（`application/vnd.apple.mpegurl`，IINA 直接取）和 `GET /api/bf/subscriptions/:id/playlist.m3u`（`audio/x-mpegurl`，浏览器按链接下载）。
 
@@ -112,7 +112,7 @@ body 的 Content-Type 不是 `application/json` 的端点属于例外，目前�
 
 `GET /api/ws` 是第三种例外：成功时返回 101 Switching Protocols，既不是 2xx 也不是错误信封。握手阶段的失败中，缺 `Upgrade` 头、`id` 或 `name` 不合法返回 400 + 错误信封；`websocket.Accept` 自己拒掉的握手（缺 `Sec-WebSocket-Key` 等）由库写纯文本响应，不套信封；升级之后的错误走 WS 的 `error` 帧，不套 HTTP 协议。满员在升级后发 `chat_full` 帧再用 4001 关闭，因为浏览器的 WebSocket API 读不到握手响应的状态码。
 
-### 5.5 路由层缺口
+### 4.5 路由层缺口
 
 `api/router.go` 当前只注册了 `gin.Recovery()`。要补三处，协议才不会在路由层漏。
 
@@ -128,7 +128,7 @@ body 的 Content-Type 不是 `application/json` 的端点属于例外，目前�
 
 `engine.Use` 注册的中间件会被 gin 的 `combineHandlers` 组合进 `NoRoute` 和 `NoMethod` 的 handler 链，所以这两条路径自动带上 CORS 头和 Recovery。实现时先跑一遍 `TestCORSPreflight` 验证这个假设。
 
-### 5.6 前端拦截器
+### 4.6 前端拦截器
 
 新文件 `frontend/src/lib/http.ts`：
 
@@ -161,38 +161,6 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T>
 
 `frontend/src/tools/bf-adblock/api.ts` 只保留业务类型和 `analyse`，从 `@/lib/http` 引 `request`。播放走 Wails binding，不再走 HTTP。`bf-adblock.tsx` 的 catch 只清理页面状态，不再弹 toast。
 
-### 5.7 文件与改动点
-
-后端：
-
-- 新增 `api/protocol.go`：`errorBody`、`errorResponse`、code 常量、`abortWithError`、`abortNotFound`、`abortMethodNotAllowed`。这些从 `api/adblock.go` 挪出来，让协议不挂在某一个工具文件里。
-- `api/adblock.go`：删掉 `errorBody` / `errorResponse` / `abortWithError` 的定义，错误码换成常量（加 `adblock_` 前缀）。
-- `api/router.go`：`engine.Use(gin.Recovery(), corsMiddleware())`，设置 `HandleMethodNotAllowed`，注册 `NoMethod`；删掉 `/api` 组上的 `api.Use(corsMiddleware())`。
-- `api/cors.go`：删掉 `isAPIPreflight`。
-- `api/static.go`：`NoRoute` 里加 API 前缀的 JSON 404 分支，删掉预检分支。
-- `api/protocol_test.go`（新）：护栏测试。
-  - 一张显式的端点登记表，每项 `{method, path, probe, want}`。`want` 是 `json`、`raw` 或 `upgrade`；`probe` 是能构造出成功请求的函数（query 或 body）。以 `apiEndpoints` 为准，当前包括 adblock 的 analyze/playlist 和 subscriptions 的列表、创建、删除、刷新、保存、下载。
-  - 表必须与 `engine.Routes()` 的 `/api/**` 路由一一对应：路由多一条没登记的、或登记表里有一条路由已经不存在的，都让测试失败。这是"新端点必须想清楚属于哪类"的强制点。
-  - 每条路由用 `probe` 发成功请求：`want=json` 断言 2xx + `application/json` + 能解析；`want=raw` 断言 2xx + 登记的 Content-Type；`want=upgrade` 用真实监听端口发起 WS 握手，断言 101。
-  - 每条路由再发一个不带参数的请求，断言非 2xx 时 Content-Type 含 `application/json`、body 能解成 `errorResponse`、code 非空。例外端点也要过这条：playlist 缺 `url` 时是 400 JSON。
-  - `/api/does-not-exist` → 404 JSON；`POST /api/bf/adblock/analyze` → 405 JSON；`OPTIONS /api/bf/subscriptions` → 204 且带 `Access-Control-Allow-Origin`。
-  - 每个 code 常量至少被一条用例覆盖，防止映射表里出现没人产生的 code。
-
-前端：
-
-- 新增 `frontend/src/lib/http.ts`。
-- 改 `frontend/src/tools/bf-adblock/api.ts`。
-- `cd frontend && pnpm typecheck` 和 `pnpm format`。
-
-### 5.8 行为变化清单
-
-- `POST /healthz`、`POST /favicon.ico` 等已注册路径的错误方法：404 → 405 JSON。
-- `/api/任意未注册路径`：HTML 404 → JSON 404。
-- CORS 头范围：仅 `/api` → 所有响应。预检提到 `engine.Use` 的副作用。
-- `analyse` 请求超过 35 秒：无限等 → 抛 `timeout`。
-- 错误 code 文本：`bad_url` → `adblock_bad_url` 等。现有测试都用 `strings.Contains` 断言子串，`adblock_bad_url` 仍包含 `bad_url`，不会挂；新写的断言要写全。
-- 订阅创建的 body 校验：JSON 解析失败返回 `bad_request`，url 为空返回 `subscription_bad_url`。
-
 ## 5. 测试与验证
 
 - `go test ./...` 全绿，重点是新的 `api/protocol_test.go`。
@@ -202,6 +170,6 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T>
 ## 6. 约束与已知风险
 
 - 协议靠一张测试登记表守住，不是靠类型系统。登记表与 `engine.Routes()` 一一对应，新加路由不登记会让测试红；但"这个端点该不该返回 JSON"仍要人判断，测试只能检查登记过的结论。
-- 现有 `message` 是英文（`invalid url`、`upstream request failed` 等），而界面是中文，toast 直接展示会中英混排。本设计不规定语言，只规定"可直接展示"。建议实施时顺手把 adblock 的错误文案改成中文，但会动 `internal/usecase/adblock` 的字符串断言，单独一步做。
+- 现有 `message` 是英文（`invalid url`、`upstream request failed` 等），而界面是中文，toast 直接展示会中英混排。本设计不规定语言，只规定"可直接展示"；把 adblock 文案改成中文要动 `internal/usecase/adblock` 的字符串断言，还没做。
 - 35 秒超时是按最坏两次 15 秒上游拉取估的。如果以后 analyse 增加第三次拉取，前端超时要跟着调。
 - 不加版本头意味着前端必须和后端同包发布。这是 Wails 应用的现状，不是限制。

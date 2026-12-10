@@ -70,7 +70,7 @@ export function BfAdBlock() {
 		if (!result || copying) return
 		setCopying(true)
 		try {
-			// 打包后的窗口跑在 wails:// 上，浏览器剪贴板不可用。先走运行时，
+			// 打包后的窗口里浏览器剪贴板不可用，先走 Wails 运行时，
 			// 再用浏览器 API 兜底，窗口和普通浏览器标签页都能用。
 			let copied = false
 			if (hasWails) {

@@ -117,8 +117,9 @@ func chatSocket(deps Deps) gin.HandlerFunc {
 		}
 
 		conn, err := websocket.Accept(c.Writer, c.Request, &websocket.AcceptOptions{
-			// Wails 窗口的 origin 是 wails://，和请求 Host 不同；现有 CORS 已经
-			// 全开，这里保持同一种信任模型，不另做白名单。
+			// Wails 窗口的 origin 和请求 Host 不同源（macOS 是 wails://，
+			// Windows 是 http://wails.localhost）；现有 CORS 已经全开，这里
+			// 保持同一种信任模型，不另做白名单。
 			InsecureSkipVerify: true,
 		})
 		if err != nil {

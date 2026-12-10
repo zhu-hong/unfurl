@@ -7,8 +7,8 @@ import (
 )
 
 // writeCORSHeaders allows the Wails window to call the local API. The window's
-// origin differs from the service origin (wails:// in packaged builds, the Vite
-// port during development), so the browser needs an explicit allowance. The
+// origin differs from the service origin: wails:// on macOS,
+// http://wails.localhost on Windows, the Vite port during development. The
 // service is a local tool, not a shared backend, which is why the allowance is
 // open.
 func writeCORSHeaders(c *gin.Context) {

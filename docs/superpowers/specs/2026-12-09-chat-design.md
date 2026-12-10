@@ -4,7 +4,7 @@
 
 ## 意图
 
-给 Unfurl 加一个局域网文本消息的传输层：同一网段的设备连 `ws://<本机IP>:12138/api/ws`，进同一个房间互发文本。这一版只做后端和前端一个无 UI 的连接模块，聊天页面以后再接。
+给 Unfurl 加一个局域网文本消息的传输层：同一网段的设备连 `ws://<本机IP>:12138/api/ws`，进同一个房间互发文本。这一版做后端、前端连接模块和右下角连接状态点，聊天页面以后再接。
 
 ## 目标
 
@@ -15,7 +15,7 @@
 
 ## 非目标
 
-- 不做聊天页面、成员列表、输入框、消息气泡，也不注册工具入口。`frontend/src/tools/` 和 `registry.ts` 不动。
+- 不做聊天页面、输入框、消息气泡，也不注册工具入口。成员只出现在右下角状态点的面板里，不做完整成员页。`frontend/src/tools/` 和 `registry.ts` 不动。
 - 不改 `$toolId.tsx` 的容器，不给 `Tool` 加布局字段。壳层和侧边栏对所有访客照旧。
 - 连接在应用入口建立，所以每个打开的页面都是一个成员、占一个名额；没有退出入口（要断只能关页面）。
 - 不支持多房间、私聊、历史消息、图片/文件、已读回执、设备发现（mDNS）。
@@ -41,7 +41,7 @@
 - 端点：`GET /api/ws?id=<ID>&name=<昵称>`，挂在 `api/ws.go`，由 `registerChatRoutes` 注册。
 - `id` 是身份，由前端生成并缓存：`8..64` 位，只允许字母、数字和 `-`，不合法返回 400。服务端不生成、不替换，身份只认前端给的这个值。
 - `name` 是显示名：`1..24` 个字符（按 rune 计），首尾空白裁掉后为空则拒绝。
-- `Accept` 用 `InsecureSkipVerify: true`。原因：Wails 窗口 origin 是 `wails://`，与 Host `127.0.0.1:12138` 不一致，白名单会在 Wails 版本变化时静默 403；现有 CORS 已是 `*`，信任模型没变。注释里写明这个取舍。
+- `Accept` 用 `InsecureSkipVerify: true`。原因：Wails 窗口的 origin 与请求 Host 不同源（macOS 是 `wails://`，Windows 是 `http://wails.localhost`），白名单会在版本或平台变化时静默 403；现有 CORS 已是 `*`，信任模型没变。注释里写明这个取舍。
 - 读上限 `8 KiB`，文本上限 `2000` rune，超长的连接由库以 `StatusMessageTooBig` 断开。
 - 心跳：每条连接一个 goroutine，每 30s `conn.Ping(ctx)`，超时 5s；失败立即 `Leave` 并关闭连接。
 - 握手阶段的失败用现有协议信封：没有 `Upgrade` 头或名字非法返回 400 `CodeBadRequest`。满员不在握手阶段拒绝——浏览器的 WebSocket API 拿不到握手响应的状态码，400 和 503 在页面里都只是 `error` 加 `close 1006`。所以先 `Accept`，再发一条 `chat_full` 错误帧并 `Close(4001)`，前端才能把「满员」和「网络断了」分开。
@@ -143,8 +143,9 @@ export function createChat(options: {
 
 ### 不在这一版做
 
-- 任何页面、入口、成员列表、消息展示。
-- 局域网 IP 清单展示、昵称修改的界面、消息持久化。
+- 聊天页面、消息气泡和输入框。
+- 完整成员页；成员只出现在状态点面板里。
+- 局域网 IP 清单展示、消息持久化。
 - 非回环访问时隐藏侧边栏或其他工具——那是另一份需求，和聊天无关。
 
 ## 协议文档
@@ -157,7 +158,7 @@ export function createChat(options: {
 - `api/ws_test.go`：`httptest.NewServer` + `websocket.Dial` 走真实握手，断言收到 `welcome`、发一条文字消息后双方都收到且 `kind == "text"`、缺 `kind`、未知 `kind`、空文本、超长文本、客户端发 `kind=file` 都回 `chat_bad_message` 且连接不断、`ping` 收到 `pong`、加入通知文案、一方断开后另一方收到含 `离开了聊天` 的成员帧、无 `Upgrade` 头返回 400 信封、姓名非法返回 400。
 - 满员：连满 20 个后第 21 个收到 `chat_full` 帧和 4001 close，前 20 个不受影响。
 - `api/protocol_test.go`：`apiProbe` 增加 `want: "upgrade"`，通用循环跳过它，用真 server 断言 101。满员不产生 HTTP 错误码，`protocolCodes` 不新增。
-- 前端：`pnpm typecheck`、`pnpm format`。连接模块没有调用方，用 `wscat` 或临时脚本按同样的 URL 和消息格式验证，验证完删掉脚本。
+- 前端：`pnpm typecheck`、`pnpm format`。连接模块由右下角状态点驱动，另用 `wscat` 或临时脚本按同样的 URL 和消息格式验证，验证完删掉脚本。
 
 ## 验收
 
@@ -168,4 +169,4 @@ export function createChat(options: {
 
 ## 这一版的边界
 
-连接模块还没有调用方，运行时没有可见效果，只有后端可用。接页面时 `createChat` 的签名和帧格式就是现成约定，后端不用动。
+连接模块由右下角状态点驱动，能看到连接状态、成员和重连。聊天页面接入时 `createChat` 的签名和帧格式就是现成约定，后端不用动。
