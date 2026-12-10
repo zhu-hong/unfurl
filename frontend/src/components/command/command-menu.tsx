@@ -8,6 +8,7 @@ import {
 	CommandItem,
 	CommandList,
 } from '@/components/ui/command'
+import { openExternal } from '@/lib/open-external'
 import { toolGroups, tools } from '@/tools/registry'
 
 type CommandMenuProps = {
@@ -41,6 +42,11 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
 											value={tool.name}
 											onSelect={() => {
 												onOpenChange(false)
+												// 外链工具在工具页里没有内容，直接交给浏览器打开。
+												if (tool.type === 'external') {
+													void openExternal(tool.url, tool.name)
+													return
+												}
 												void navigate({
 													to: '/tools/$toolId',
 													params: { toolId: tool.id },

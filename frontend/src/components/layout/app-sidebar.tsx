@@ -16,19 +16,9 @@ import {
 	SidebarMenuItem,
 	useSidebar,
 } from '@/components/ui/sidebar'
-import { toast } from '@/components/ui/toast'
+import { openExternal } from '@/lib/open-external'
 import { isWailsMac } from '@/lib/platform'
 import { toolGroups, tools } from '@/tools/registry'
-
-async function openExternal(url: string) {
-	try {
-		const { Browser } = await import('@wailsio/runtime')
-		await Browser.OpenURL(url)
-	} catch (cause) {
-		console.error('打开外链失败', cause)
-		toast.add({ type: 'error', title: '打开 IPTV 失败' })
-	}
-}
 
 type AppSidebarProps = {
 	onOpenSettings: (sectionId?: string) => void
@@ -78,7 +68,7 @@ export function AppSidebar({ onOpenSettings, onResizeStart }: AppSidebarProps) {
 											}
 											if (tool.type === 'external' && hasWails) {
 												e.preventDefault()
-												void openExternal(tool.url)
+												void openExternal(tool.url, tool.name)
 											}
 										}
 										const renderTarget =
