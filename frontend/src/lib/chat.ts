@@ -17,12 +17,17 @@ export type ChatMember = {
 	name: string
 }
 
-export type ChatMessage = {
-	id: string
-	from: ChatMember
-	text: string
-	ts: number
+export type ChatFile = {
+	name: string
+	size: number
+	mime: string
+	url: string
 }
+
+// 消息按 kind 分两种；渲染方按 kind 分支，不猜字段。
+export type ChatMessage =
+	| { id: string; from: ChatMember; ts: number; kind: 'text'; text: string }
+	| { id: string; from: ChatMember; ts: number; kind: 'file'; file: ChatFile }
 
 export type ChatError = {
 	code: string
@@ -38,6 +43,7 @@ export type ChatOptions = {
 
 export type ChatHandle = {
 	send: (text: string) => boolean
+	sendFile: (file: ChatFile) => boolean
 	close: () => void
 }
 
@@ -47,9 +53,18 @@ type ServerFrame =
 	| { type: 'members'; members: ChatMember[]; notice?: string }
 	| {
 			type: 'message'
+			kind: 'text'
 			id: string
 			from: ChatMember
 			text: string
+			ts: number
+	  }
+	| {
+			type: 'message'
+			kind: 'file'
+			id: string
+			from: ChatMember
+			file: ChatFile
 			ts: number
 	  }
 	| { type: 'pong' }
@@ -178,12 +193,23 @@ export function createChat(options: ChatOptions): ChatHandle {
 					options.onMembers(frame.members, frame.notice)
 					break
 				case 'message':
-					options.onMessage({
-						id: frame.id,
-						from: frame.from,
-						text: frame.text,
-						ts: frame.ts,
-					})
+					options.onMessage(
+						frame.kind === 'file'
+							? {
+									id: frame.id,
+									from: frame.from,
+									ts: frame.ts,
+									kind: 'file',
+									file: frame.file,
+								}
+							: {
+									id: frame.id,
+									from: frame.from,
+									ts: frame.ts,
+									kind: 'text',
+									text: frame.text,
+								},
+					)
 					break
 				case 'pong':
 					break
@@ -241,10 +267,36 @@ export function createChat(options: ChatOptions): ChatHandle {
 			return false
 		}
 		try {
-			socket.send(JSON.stringify({ type: 'message', text: trimmed }))
+			socket.send(
+				JSON.stringify({ type: 'message', kind: 'text', text: trimmed }),
+			)
 			return true
 		} catch (error) {
 			console.warn('chat: 发送失败', error)
+			return false
+		}
+	}
+
+	// sendFile 只发元信息和发送方给的 URL，不读也不上传文件内容。
+	const sendFile = (file: ChatFile): boolean => {
+		const name = file.name.trim()
+		if (name === '' || file.url.trim() === '' || file.size < 0) {
+			return false
+		}
+		if (!socket || socket.readyState !== WebSocket.OPEN) {
+			return false
+		}
+		try {
+			socket.send(
+				JSON.stringify({
+					type: 'message',
+					kind: 'file',
+					file: { ...file, name },
+				}),
+			)
+			return true
+		} catch (error) {
+			console.warn('chat: 文件消息发送失败', error)
 			return false
 		}
 	}
@@ -268,5 +320,5 @@ export function createChat(options: ChatOptions): ChatHandle {
 
 	connect()
 
-	return { send, close }
+	return { send, sendFile, close }
 }

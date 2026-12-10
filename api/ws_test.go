@@ -110,11 +110,11 @@ func TestChatSocketDeliversMessages(t *testing.T) {
 		t.Fatalf("join notice = %q", seenByA.Notice)
 	}
 
-	writeFrame(t, a, `{"type":"message","text":"你好"}`)
+	writeFrame(t, a, `{"type":"message","kind":"text","text":"你好"}`)
 
 	for name, conn := range map[string]*websocket.Conn{"a": a, "b": b} {
 		msg := readFrame[messageFrame](t, conn)
-		if msg.Type != "message" || msg.From.ID != "client-a" || msg.Text != "你好" {
+		if msg.Type != "message" || msg.Kind != "text" || msg.From.ID != "client-a" || msg.Text != "你好" {
 			t.Fatalf("message for %s = %+v", name, msg)
 		}
 		if msg.TS <= 0 {
@@ -221,8 +221,10 @@ func TestChatSocketRejectsBadFrames(t *testing.T) {
 	bad := []string{
 		"not json",
 		`{"type":"join"}`,
-		`{"type":"message","text":"   "}`,
-		`{"type":"message","text":"` + strings.Repeat("字", 2001) + `"}`,
+		`{"type":"message","kind":"text","text":"   "}`,
+		`{"type":"message","text":"缺 kind"}`,
+		`{"type":"message","kind":"video"}`,
+		`{"type":"message","kind":"text","text":"` + strings.Repeat("字", 2001) + `"}`,
 	}
 	for _, payload := range bad {
 		writeFrame(t, conn, payload)
@@ -232,7 +234,7 @@ func TestChatSocketRejectsBadFrames(t *testing.T) {
 		}
 	}
 
-	writeFrame(t, conn, `{"type":"message","text":"还活着"}`)
+	writeFrame(t, conn, `{"type":"message","kind":"text","text":"还活着"}`)
 	msg := readFrame[messageFrame](t, conn)
 	if msg.Text != "还活着" {
 		t.Fatalf("message after errors = %+v", msg)
@@ -267,7 +269,7 @@ func TestChatSocketPingPong(t *testing.T) {
 		t.Fatalf("pong frame = %+v", pong)
 	}
 
-	writeFrame(t, conn, `{"type":"message","text":"还在"}`)
+	writeFrame(t, conn, `{"type":"message","kind":"text","text":"还在"}`)
 	msg := readFrame[messageFrame](t, conn)
 	if msg.Text != "还在" {
 		t.Fatalf("message after ping = %+v", msg)
@@ -296,5 +298,56 @@ func TestChatSocketLeaveNotice(t *testing.T) {
 	}
 	if left.Notice != "乙 离开了聊天" {
 		t.Fatalf("notice = %q", left.Notice)
+	}
+}
+
+func TestChatSocketFileMessage(t *testing.T) {
+	server, _ := chatServer(t, 20)
+
+	a := dialChat(t, server, "client-a", "甲")
+	readFrame[welcomeFrame](t, a)
+	readFrame[membersFrame](t, a)
+
+	b := dialChat(t, server, "client-b", "乙")
+	readFrame[welcomeFrame](t, b)
+	readFrame[membersFrame](t, b)
+	readFrame[membersFrame](t, a)
+
+	writeFrame(t, a, `{"type":"message","kind":"file","file":{"name":"截图.png","size":184320,"mime":"image/png","url":"http://192.168.1.10:12138/files/abc"}}`)
+
+	for name, conn := range map[string]*websocket.Conn{"a": a, "b": b} {
+		msg := readFrame[messageFrame](t, conn)
+		if msg.Kind != "file" || msg.Text != "" {
+			t.Fatalf("file message for %s = %+v", name, msg)
+		}
+		if msg.File == nil || msg.File.Name != "截图.png" || msg.File.Size != 184320 || msg.File.Mime != "image/png" {
+			t.Fatalf("file payload for %s = %+v", name, msg.File)
+		}
+		if msg.File.URL != "http://192.168.1.10:12138/files/abc" {
+			t.Fatalf("file url for %s = %q", name, msg.File.URL)
+		}
+	}
+}
+
+func TestChatSocketRejectsBadFile(t *testing.T) {
+	server, _ := chatServer(t, 20)
+
+	conn := dialChat(t, server, "client-a", "甲")
+	readFrame[welcomeFrame](t, conn)
+	readFrame[membersFrame](t, conn)
+
+	bad := []string{
+		`{"type":"message","kind":"file"}`,
+		`{"type":"message","kind":"file","file":{"name":"a.png","size":1,"mime":"image/png"}}`,
+		`{"type":"message","kind":"file","file":{"name":"a.png","size":1,"mime":"image/png","url":"ftp://host/a"}}`,
+		`{"type":"message","kind":"file","file":{"name":"","size":1,"mime":"image/png","url":"http://host/a"}}`,
+		`{"type":"message","kind":"file","file":{"name":"a.png","size":-1,"mime":"image/png","url":"http://host/a"}}`,
+	}
+	for _, payload := range bad {
+		writeFrame(t, conn, payload)
+		frame := readFrame[errorFrame](t, conn)
+		if frame.Code != "chat_bad_message" {
+			t.Fatalf("payload %q error frame = %+v", payload, frame)
+		}
 	}
 }

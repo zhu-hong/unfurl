@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,9 @@ const (
 	chatWriteTimeout = 5 * time.Second
 	chatReadLimit    = 8 << 10
 	chatMaxTextRunes = 2000
+	chatMaxFileURL   = 2048
+	chatMaxFileName  = 255
+	chatMaxMimeLen   = 100
 	chatSendQueue    = 32
 )
 
@@ -57,10 +61,20 @@ type membersFrame struct {
 
 type messageFrame struct {
 	Type string    `json:"type"` // "message"
+	Kind string    `json:"kind"` // "text" or "file"
 	ID   string    `json:"id"`
 	From memberDTO `json:"from"`
-	Text string    `json:"text"`
+	Text string    `json:"text,omitempty"`
+	File *fileDTO  `json:"file,omitempty"`
 	TS   int64     `json:"ts"`
+}
+
+// fileDTO 只描述文件，不承载文件内容：存储和下载都不归这个端点管。
+type fileDTO struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	Mime string `json:"mime"`
+	URL  string `json:"url"`
 }
 
 type errorFrame struct {
@@ -70,8 +84,10 @@ type errorFrame struct {
 }
 
 type incomingFrame struct {
-	Type string `json:"type"` // "message" or "ping"
-	Text string `json:"text"`
+	Type string   `json:"type"` // "message" or "ping"
+	Kind string   `json:"kind"` // "text" or "file"
+	Text string   `json:"text"`
+	File *fileDTO `json:"file"`
 }
 
 type pongFrame struct {
@@ -183,27 +199,15 @@ func readChatMessages(hub *chat.Hub, conn *websocket.Conn, ws *wsConn, id, name 
 			}
 			continue
 		}
-		if incoming.Type != "message" {
+		frame, ok := newMessageFrame(id, name, incoming)
+		if !ok {
 			if !sendChatError(ws, "chat_bad_message", "消息格式不对") {
 				return
 			}
 			continue
 		}
-		text := strings.TrimSpace(incoming.Text)
-		if text == "" || utf8.RuneCountInString(text) > chatMaxTextRunes {
-			if !sendChatError(ws, "chat_bad_message", "消息不能为空且最多 2000 字") {
-				return
-			}
-			continue
-		}
 
-		payload := encodeFrame(messageFrame{
-			Type: "message",
-			ID:   newFrameID(),
-			From: newMemberDTO(chat.Member{ID: id, Name: name}),
-			Text: text,
-			TS:   time.Now().UnixMilli(),
-		})
+		payload := encodeFrame(frame)
 		if payload == nil {
 			return
 		}
@@ -213,6 +217,62 @@ func readChatMessages(hub *chat.Hub, conn *websocket.Conn, ws *wsConn, id, name 
 			broadcastMembers(hub, members, "")
 		}
 	}
+}
+
+// newMessageFrame validates one incoming message and fills the server-owned
+// fields. The payload is defined here, not stored or fetched: a file message
+// only carries metadata and a URL the sender vouches for.
+func newMessageFrame(id, name string, in incomingFrame) (messageFrame, bool) {
+	frame := messageFrame{
+		Type: "message",
+		Kind: in.Kind,
+		ID:   newFrameID(),
+		From: newMemberDTO(chat.Member{ID: id, Name: name}),
+		TS:   time.Now().UnixMilli(),
+	}
+
+	switch in.Kind {
+	case "text":
+		text := strings.TrimSpace(in.Text)
+		if text == "" || utf8.RuneCountInString(text) > chatMaxTextRunes {
+			return messageFrame{}, false
+		}
+		frame.Text = text
+	case "file":
+		if in.File == nil {
+			return messageFrame{}, false
+		}
+		fileName := strings.TrimSpace(in.File.Name)
+		if fileName == "" || utf8.RuneCountInString(fileName) > chatMaxFileName {
+			return messageFrame{}, false
+		}
+		if in.File.Size < 0 || len(in.File.Mime) > chatMaxMimeLen || !validFileURL(in.File.URL) {
+			return messageFrame{}, false
+		}
+		frame.File = &fileDTO{
+			Name: fileName,
+			Size: in.File.Size,
+			Mime: in.File.Mime,
+			URL:  in.File.URL,
+		}
+	default:
+		return messageFrame{}, false
+	}
+
+	return frame, true
+}
+
+// validFileURL only accepts an absolute http(s) URL. The endpoint never fetches
+// it, so this is a shape check, not a reachability check.
+func validFileURL(raw string) bool {
+	if raw == "" || len(raw) > chatMaxFileURL {
+		return false
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	return (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
 }
 
 // startChatPing pings the peer every chatPingInterval and closes the

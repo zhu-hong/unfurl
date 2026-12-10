@@ -53,17 +53,21 @@
 ```json
 {"type":"welcome","self":{"id":"a1b2","name":"张三"},"members":[{"id":"a1b2","name":"张三"}]}
 {"type":"members","members":[...],"notice":"李四 加入了聊天"}
-{"type":"message","id":"...","from":{"id":"a1b2","name":"张三"},"text":"你好","ts":1765300000000}
+{"type":"message","kind":"text","id":"...","from":{"id":"a1b2","name":"张三"},"text":"你好","ts":1765300000000}
+{"type":"message","kind":"file","id":"...","from":{"id":"a1b2","name":"张三"},"file":{"name":"截图.png","size":184320,"mime":"image/png","url":"http://192.168.1.10:12138/files/abc"},"ts":1765300000000}
 {"type":"pong"}
 {"type":"error","code":"chat_full","message":"房间已满"}
 ```
 
-客户端 → 服务端两种：
+客户端 → 服务端三种：
 
 ```json
-{"type":"message","text":"你好"}
+{"type":"message","kind":"text","text":"你好"}
+{"type":"message","kind":"file","file":{"name":"截图.png","size":184320,"mime":"image/png","url":"http://192.168.1.10:12138/files/abc"}}
 {"type":"ping"}
 ```
+
+`kind` 是消息类型，目前只有 `text` 和 `file`，未知值回 `chat_bad_message`。文件消息只描述文件，不承载内容：服务端不下载、不存储、不检查 URL 可达性，`url` 由发送方保证。校验规则：`name` trim 后 1..255 rune，`size >= 0`，`mime` 不超过 100 字节，`url` 是不超过 2048 字节的绝对 `http(s)` 地址。
 
 `id`、`from`、`ts` 一律由服务端生成，不信任客户端。`ts` 是 `UnixMilli`。
 
@@ -99,7 +103,10 @@
 ```ts
 export type ChatState = 'connecting' | 'open' | 'reconnecting' | 'closed'
 export type ChatMember = { id: string; name: string }
-export type ChatMessage = { id: string; from: ChatMember; text: string; ts: number }
+export type ChatFile = { name: string; size: number; mime: string; url: string }
+export type ChatMessage =
+  | { id: string; from: ChatMember; ts: number; kind: 'text'; text: string }
+  | { id: string; from: ChatMember; ts: number; kind: 'file'; file: ChatFile }
 export type ChatError = { code: string; message: string }
 
 export function createChat(options: {
@@ -142,7 +149,7 @@ export function createChat(options: {
 ## 测试
 
 - `internal/usecase/chat`：两个客户端加入后广播都能收到；`Leave` 后 `members` 不再包含；慢消费者被移出且不影响其他人；`Close` 后所有连接被关；同一 ID 重连顶替旧连接；收到消息后不保留任何副本，断开重连拿不到旧消息。
-- `api/ws_test.go`：`httptest.NewServer` + `websocket.Dial` 走真实握手，断言收到 `welcome`、发一条消息后双方都收到、`ping` 收到 `pong`、加入通知文案、一方断开后另一方收到含 `离开了聊天` 的成员帧、无 `Upgrade` 头返回 400 信封、姓名非法返回 400。
+- `api/ws_test.go`：`httptest.NewServer` + `websocket.Dial` 走真实握手，断言收到 `welcome`、发一条文字消息后双方都收到且 `kind == "text"`、发一条文件消息后双方都收到完整 `file` 元信息、缺 `kind`、未知 `kind`、缺 `url`、非 http(s) URL、空文件名、负 `size` 都回 `chat_bad_message` 且连接不断、`ping` 收到 `pong`、加入通知文案、一方断开后另一方收到含 `离开了聊天` 的成员帧、无 `Upgrade` 头返回 400 信封、姓名非法返回 400。
 - 满员：连满 20 个后第 21 个收到 `chat_full` 帧和 4001 close，前 20 个不受影响。
 - `api/protocol_test.go`：`apiProbe` 增加 `want: "upgrade"`，通用循环跳过它，用真 server 断言 101。满员不产生 HTTP 错误码，`protocolCodes` 不新增。
 - 前端：`pnpm typecheck`、`pnpm format`。连接模块没有调用方，用 `wscat` 或临时脚本按同样的 URL 和消息格式验证，验证完删掉脚本。

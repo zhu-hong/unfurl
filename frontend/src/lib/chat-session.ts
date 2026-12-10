@@ -1,4 +1,5 @@
 import {
+	type ChatFile,
 	type ChatHandle,
 	type ChatMessage,
 	createChat,
@@ -41,6 +42,10 @@ export function getOrCreateName(): string {
 
 export function sendChatMessage(text: string): boolean {
 	return handle?.send(text) ?? false
+}
+
+export function sendChatFile(file: ChatFile): boolean {
+	return handle?.sendFile(file) ?? false
 }
 
 // startChat 由应用入口调用一次；重复调用是空操作。
