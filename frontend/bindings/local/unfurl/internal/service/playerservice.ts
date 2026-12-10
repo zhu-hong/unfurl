@@ -19,9 +19,9 @@ export function OpenInIINA(rawURL: string): $CancellablePromise<void> {
 }
 
 /**
- * OpenPlayerWindow opens the built-in player in a new titleless window. The
- * window starts at a medium size while the page loads; the page itself resizes
- * to the video once metadata is available.
+ * OpenPlayerWindow opens the built-in player in a titleless window. The window
+ * starts at a medium size while the page loads; the page itself resizes to the
+ * video once metadata is available.
  */
 export function OpenPlayerWindow(rawURL: string): $CancellablePromise<void> {
     return $Call.ByID(2405031208, rawURL);
