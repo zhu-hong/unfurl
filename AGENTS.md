@@ -89,7 +89,7 @@ wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CG
 
 - 成功：2xx + 业务对象本身，不加信封；204 表示无内容。
 - 失败：非 2xx + `{"error":{"code":"...","message":"..."}}`。code 形如 `<域>_<原因>`，发布后不改；message 只保证可展示，不保证稳定。
-- 例外：Content-Type 非 JSON 的端点（目前只有 `/api/bf/adblock/playlist`）成功时不套信封，出错时仍返回 JSON 错误信封。
+- 例外：Content-Type 非 JSON 的端点（playlist、订阅下载、`/api/files/:id`）成功时不套信封，出错时仍返回 JSON 错误信封。
 - 例外：`GET /api/ws` 成功升级为 WebSocket（101）；缺 `Upgrade` 头、`id` 或 `name` 非法时返回 JSON 错误信封；升级后的错误走 WS 帧。
 - 新增或修改 `/api` 路由，必须同步登记到 `api/protocol_test.go` 的 `apiEndpoints`，并跑 `go test ./api`。
 - 前端不直接 fetch，一律走 `frontend/src/lib/http.ts` 的 `request<T>`。

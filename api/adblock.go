@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"local/unfurl/internal/domain/hls"
+	"local/unfurl/internal/repo/chatfiles"
 	"local/unfurl/internal/usecase/adblock"
 	"local/unfurl/internal/usecase/chat"
 	"local/unfurl/internal/usecase/subscription"
@@ -17,6 +18,7 @@ type Deps struct {
 	AdBlock       *adblock.Service
 	Subscriptions *subscription.Service
 	Chat          *chat.Hub
+	ChatFiles     *chatfiles.Store
 }
 
 type statsDTO struct {

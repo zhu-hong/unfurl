@@ -12,6 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"local/unfurl/internal/repo/chatfiles"
 	"local/unfurl/internal/usecase/chat"
 )
 
@@ -20,7 +21,13 @@ import (
 func chatServer(t *testing.T, maxClients int) (*httptest.Server, *chat.Hub) {
 	t.Helper()
 	hub := chat.NewHub(maxClients)
-	server := httptest.NewServer(NewRouter(http.NotFoundHandler(), Deps{Chat: hub}))
+	store, err := chatfiles.NewTemp()
+	if err != nil {
+		t.Fatalf("new chat file store: %v", err)
+	}
+	t.Cleanup(func() { store.Close() })
+
+	server := httptest.NewServer(NewRouter(http.NotFoundHandler(), Deps{Chat: hub, ChatFiles: store}))
 	t.Cleanup(server.Close)
 	return server, hub
 }

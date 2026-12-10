@@ -1,14 +1,10 @@
 import {
-	type ChatFile,
 	type ChatHandle,
 	type ChatMessage,
 	createChat,
-	getOrCreateClientID,
+	getOrCreateName,
 } from './chat'
 import { applyChatSnapshot } from './chat-store'
-
-const NAME_KEY = 'chat:name'
-const DEFAULT_NAME_PREFIX = '设备-'
 
 const messageListeners = new Set<(message: ChatMessage) => void>()
 
@@ -24,28 +20,8 @@ export function subscribeChatMessages(
 	}
 }
 
-// getOrCreateName 给启动即连一个可读的默认昵称；以后 UI 改昵称时覆盖同一个 key。
-export function getOrCreateName(): string {
-	const fallback = DEFAULT_NAME_PREFIX + getOrCreateClientID().slice(0, 4)
-	try {
-		const stored = localStorage.getItem(NAME_KEY)
-		if (stored) {
-			return stored
-		}
-		localStorage.setItem(NAME_KEY, fallback)
-		return fallback
-	} catch (error) {
-		console.warn('chat: 无法读写昵称，使用临时昵称', error)
-		return fallback
-	}
-}
-
 export function sendChatMessage(text: string): boolean {
 	return handle?.send(text) ?? false
-}
-
-export function sendChatFile(file: ChatFile): boolean {
-	return handle?.sendFile(file) ?? false
 }
 
 // startChat 由应用入口调用一次；重复调用是空操作。
