@@ -2,9 +2,10 @@ import './zh-cn'
 import '@videojs/html/video/player'
 import '@videojs/html/video/neutral-skin'
 import '@videojs/html/media/hlsjs-video'
-import { mountEpisodeMenu } from './episode-menu'
+import { clearEpisodeMenu, mountEpisodeMenu } from './episode-menu'
 import { type Episode, resolveSource } from './playlist'
 import { injectShadowStyle } from './shadow-style'
+import { mountSourceMenu } from './source-menu'
 import './title-bar'
 import './player.css'
 
@@ -130,6 +131,7 @@ interface SavedEpisode {
 
 let playbackRequest = 0
 let currentPlaylistURL = ''
+let currentSourceURL = ''
 let currentEpisodeURL = ''
 let metadataPlayHandler: (() => void) | null = null
 let resumeHandler: (() => void) | null = null
@@ -706,6 +708,38 @@ async function main() {
 	}
 
 	const rawURL = new URLSearchParams(location.search).get('url')?.trim() ?? ''
+	currentSourceURL = rawURL
+
+	const loadSource = async (nextURL: string, initial = false) => {
+		const { playlistURL, episodes } = await resolveSource(nextURL)
+
+		if (!initial) savePosition(true)
+		clearEpisodeMenu(root)
+		currentSourceURL = nextURL
+		currentPlaylistURL = playlistURL
+		app.setAttribute('data-loading', '')
+		showNotice('正在加载…')
+
+		const pageURL = new URL(location.href)
+		pageURL.searchParams.set('url', nextURL)
+		history.replaceState(null, '', pageURL.toString())
+
+		if (episodes) {
+			setupEpisodes(root, episodes, playlistURL)
+			return
+		}
+
+		const saved = readSavedEpisode(playlistURL)
+		playEpisode(playlistURL, {
+			startTime: saved?.url === playlistURL ? saved.time : 0,
+		})
+	}
+
+	mountSourceMenu(root, {
+		getCurrentURL: () => currentSourceURL,
+		onSelect: (nextURL) => loadSource(nextURL),
+	})
+
 	if (!rawURL) {
 		showNotice('缺少播放地址', 'error', '页面地址没有 ?url= 参数')
 		return
@@ -714,17 +748,7 @@ async function main() {
 	showNotice('正在加载…')
 
 	try {
-		const { playlistURL, episodes } = await resolveSource(rawURL)
-
-		if (episodes) {
-			setupEpisodes(root, episodes, playlistURL)
-		} else {
-			currentPlaylistURL = playlistURL
-			const saved = readSavedEpisode(playlistURL)
-			playEpisode(playlistURL, {
-				startTime: saved?.url === playlistURL ? saved.time : 0,
-			})
-		}
+		await loadSource(rawURL, true)
 	} catch (error) {
 		console.error('加载播放列表失败', error)
 		const message = error instanceof Error ? error.message : '播放列表加载失败'

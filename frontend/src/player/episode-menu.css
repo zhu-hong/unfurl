@@ -42,9 +42,10 @@
 	--media-menu-width: min(18rem, 70vw) !important;
 }
 
-/* 输入框和提示固定，只有列表滚动；否则搜索框会跟着几百集一起滚走。 */
+/* 菜单内容自己滚动；列表不再单独做滚动容器。v10 的 .media-menu-content
+ * 默认就是 overflow:auto，这里显式写出来，避免被父级 hidden 截断。 */
 .unfurl-episode-menu .media-menu-content {
-	overflow: hidden;
+	overflow: auto;
 }
 
 .unfurl-episode-search {
@@ -93,13 +94,11 @@
 }
 
 .unfurl-episode-list {
-	flex: 1 1 auto;
+	flex: none;
 	display: flex;
 	flex-direction: column;
 	gap: calc(var(--media-spacing, 4px) * 0.5);
-	min-height: 0;
-	overflow-y: auto;
-	overscroll-behavior: contain;
+	overflow: visible;
 }
 
 .unfurl-episode-item {

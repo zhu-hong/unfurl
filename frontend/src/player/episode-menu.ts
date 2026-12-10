@@ -84,6 +84,11 @@ export function selectEpisodes(
 	return { items, total, truncated: total > RENDER_LIMIT }
 }
 
+export function clearEpisodeMenu(root: ShadowRoot): void {
+	root.querySelector(`#${TRIGGER_ID}`)?.remove()
+	root.querySelector(`#${MENU_ID}`)?.remove()
+}
+
 /**
  * 在 Neutral 的控制条右侧挂一个带搜索的选集菜单。菜单本体、定位和
  * 外部点击仍交给 v10 的 media-menu；这里只控制渲染哪些条目。
@@ -100,8 +105,7 @@ export function mountEpisodeMenu(
 		return null
 	}
 
-	root.querySelector(`#${TRIGGER_ID}`)?.remove()
-	root.querySelector(`#${MENU_ID}`)?.remove()
+	clearEpisodeMenu(root)
 	injectShadowStyle(root, 'data-episode-menu', episodeMenuStyles)
 
 	let currentIndex = initialIndex
