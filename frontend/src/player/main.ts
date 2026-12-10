@@ -65,10 +65,15 @@ interface HlsVideo extends HTMLElement {
 	readyState: number
 	streamType: 'on-demand' | 'live' | 'unknown'
 	error: PlaybackError | null
+	paused: boolean
 	play(): Promise<void>
 }
 
 const LAST_EPISODE_PREFIX = 'unfurl.player.last:'
+/** 换 source 后到元数据或错误到达前的时间窗，期间不落盘。 */
+const MEDIA_SWITCH_WINDOW_MS = 15_000
+/** 一直没开始播放（自动播放被拦、用户停在开头）多久后停止无画面检测。 */
+const NO_PLAYBACK_STALL_MS = 10_000
 
 // 不走字幕：hls.js 不再解析 WebVTT / IMSC1 / CEA-708，UI 也不会出现字幕入口。
 const SUBTITLE_OFF = {
@@ -122,6 +127,13 @@ const HLS_DETAIL_LABELS: Record<string, string> = {
 interface PlayEpisodeOptions {
 	force?: boolean
 	startTime?: number
+	playlistURL?: string
+}
+
+/** 正在播放的条目；续播只认这个快照，避免换源瞬间写错条目。 */
+interface PlaybackTarget {
+	playlistURL: string
+	episodeURL: string
 }
 
 interface SavedEpisode {
@@ -130,12 +142,17 @@ interface SavedEpisode {
 }
 
 let playbackRequest = 0
-let currentPlaylistURL = ''
+let sourceRequest = 0
 let currentSourceURL = ''
-let currentEpisodeURL = ''
+let activeTarget: PlaybackTarget | null = null
+// 换源期间旧媒体残留的 pause/ended 不写入新条目。
+let mediaSwitchUntil = 0
+// 解析新播放列表期间，旧选集菜单的点击直接忽略。
+let sourceSwitching = false
 let metadataPlayHandler: (() => void) | null = null
 let resumeHandler: (() => void) | null = null
 let controlsGuard: MutationObserver | null = null
+let controlsHost: HTMLElement | null = null
 let noVideoTimer: number | null = null
 let lastSavedAt = 0
 let lastFittedWidth = 0
@@ -279,7 +296,10 @@ function isLiveStream(): boolean {
 
 /** 播放中每 5 秒、暂停/切集/隐藏页面时落盘。 */
 function savePosition(force = false) {
-	if (!currentPlaylistURL || !currentEpisodeURL) return
+	const target = activeTarget
+	if (!target || !target.playlistURL || !target.episodeURL) return
+	// 换源后旧媒体可能补发 pause/ended，别把旧进度写进新条目。
+	if (Date.now() < mediaSwitchUntil) return
 	if (isLiveStream()) return
 	if (!video.ended && video.readyState < 1) return
 	// 换集时旧视频会先 pause 到 0，别用它覆盖已保存的续播点。
@@ -290,7 +310,7 @@ function savePosition(force = false) {
 
 	lastSavedAt = now
 	const time = video.ended ? 0 : video.currentTime
-	writeSavedEpisode(currentPlaylistURL, currentEpisodeURL, time)
+	writeSavedEpisode(target.playlistURL, target.episodeURL, time)
 }
 
 function stopNoVideoWatch() {
@@ -304,6 +324,7 @@ function stopNoVideoWatch() {
 function startNoVideoWatch(request: number) {
 	stopNoVideoWatch()
 	let playingFor = 0
+	let stalledFor = 0
 
 	noVideoTimer = window.setInterval(() => {
 		if (request !== playbackRequest) {
@@ -314,8 +335,14 @@ function startNoVideoWatch(request: number) {
 			stopNoVideoWatch()
 			return
 		}
-		if (video.currentTime < 1) return
+		if (video.currentTime < 1) {
+			// 自动播放被拦或用户停在开头时没有解码，别让定时器空转；播放后重启。
+			stalledFor = video.paused ? stalledFor + 500 : 0
+			if (stalledFor >= NO_PLAYBACK_STALL_MS) stopNoVideoWatch()
+			return
+		}
 
+		stalledFor = 0
 		playingFor += 500
 		if (playingFor < 4_000) return
 
@@ -331,7 +358,7 @@ function startNoVideoWatch(request: number) {
 			[
 				'当前环境无法解码这个视频，音频仍在播放。',
 				'可能是 H.265/HEVC 或 4K 编码不受支持。',
-				currentEpisodeURL ? `地址：${currentEpisodeURL}` : '',
+				activeTarget ? `地址：${activeTarget.episodeURL}` : '',
 			]
 				.filter(Boolean)
 				.join('\n'),
@@ -343,8 +370,13 @@ function startNoVideoWatch(request: number) {
 function playEpisode(episodeURL: string, options: PlayEpisodeOptions = {}) {
 	stopNoVideoWatch()
 
-	const { force = false, startTime = 0 } = options
-	currentEpisodeURL = episodeURL
+	const {
+		force = false,
+		startTime = 0,
+		playlistURL = activeTarget?.playlistURL ?? '',
+	} = options
+	activeTarget = { playlistURL, episodeURL }
+	mediaSwitchUntil = Date.now() + MEDIA_SWITCH_WINDOW_MS
 	// 重试同一地址时先清空 source，否则 v10 会认为结构相同而跳过重新加载。
 	if (force) video.source = null
 
@@ -373,6 +405,7 @@ function playEpisode(episodeURL: string, options: PlayEpisodeOptions = {}) {
 					playEpisode(episodeURL, {
 						force: true,
 						startTime: startTime || video.currentTime,
+						playlistURL,
 					}),
 			)
 		})
@@ -435,6 +468,7 @@ function revealPlayerControls(root: ShadowRoot) {
 
 	const host = root.host
 	if (host instanceof HTMLElement) {
+		controlsHost = host
 		host.style.setProperty('--media-controls-before-start', 'visible')
 	}
 }
@@ -443,6 +477,8 @@ function revealPlayerControls(root: ShadowRoot) {
 function releasePlayerControls() {
 	controlsGuard?.disconnect()
 	controlsGuard = null
+	controlsHost?.style.removeProperty('--media-controls-before-start')
+	controlsHost = null
 }
 
 /** 皮肤内部是 open shadow root，注入样式去掉画中画、投屏和字幕入口。 */
@@ -548,6 +584,8 @@ async function fitWindowToVideo() {
 	try {
 		const { Window } = await loadWailsRuntime()
 		if (await Window.IsMaximised()) return
+		// 全屏下改窗口尺寸会打断全屏，直接跳过。
+		if (await Window.IsFullscreen()) return
 
 		const maxWidth = Math.floor(window.screen.availWidth * 0.9)
 		const maxHeight = Math.floor(window.screen.availHeight * 0.9)
@@ -576,7 +614,6 @@ function setupEpisodes(
 	episodes: Episode[],
 	playlistURL: string,
 ) {
-	currentPlaylistURL = playlistURL
 	const saved = readSavedEpisode(playlistURL)
 	let currentIndex = saved
 		? episodes.findIndex((episode) => episode.url === saved.url)
@@ -588,7 +625,7 @@ function setupEpisodes(
 
 	let menu: ReturnType<typeof mountEpisodeMenu> = null
 
-	const choose = (index: number, at = 0) => {
+	const playIndex = (index: number, at = 0) => {
 		const episode = episodes[index]
 		if (!episode) return
 
@@ -596,14 +633,17 @@ function setupEpisodes(
 		savePosition(true)
 		writeSavedEpisode(playlistURL, episode.url, at)
 		menu?.setCurrent(index)
-		playEpisode(episode.url, { startTime: at })
+		playEpisode(episode.url, { startTime: at, playlistURL })
 	}
 
 	if (episodes.length > 1) {
-		menu = mountEpisodeMenu(root, episodes, currentIndex, choose)
+		menu = mountEpisodeMenu(root, episodes, currentIndex, (index) => {
+			// 解析新播放列表期间，旧选集菜单的点击直接丢弃。
+			if (!sourceSwitching) playIndex(index)
+		})
 	}
 
-	choose(currentIndex, startTime)
+	playIndex(currentIndex, startTime)
 }
 
 async function main() {
@@ -622,9 +662,17 @@ async function main() {
 	void mountNativeFullscreenButton(root)
 
 	video.addEventListener('loadedmetadata', () => {
+		mediaSwitchUntil = 0
 		releasePlayerControls()
 		hideNotice()
 		app.removeAttribute('data-loading')
+	})
+
+	// 自动播放被拦或用户暂停后，无画面检测自己停了；真正播起来再恢复。
+	video.addEventListener('play', () => {
+		if (activeTarget && noVideoTimer === null) {
+			startNoVideoWatch(playbackRequest)
+		}
 	})
 
 	// hlsjs-video 的 videoWidth 在 loadedmetadata 时还可能为 0，
@@ -642,8 +690,8 @@ async function main() {
 	// 识别出直播后把已有的时间清零，只保留频道本身。
 	video.addEventListener('streamtypechange', () => {
 		if (video.streamType !== 'live') return
-		if (currentPlaylistURL && currentEpisodeURL) {
-			writeSavedEpisode(currentPlaylistURL, currentEpisodeURL, 0)
+		if (activeTarget) {
+			writeSavedEpisode(activeTarget.playlistURL, activeTarget.episodeURL, 0)
 		}
 	})
 	window.addEventListener('pagehide', () => savePosition(true))
@@ -665,6 +713,8 @@ async function main() {
 		if (error === shownError) return
 
 		shownError = error
+		// 错误已经落地：换源窗口结束，后续事件可以正常写续播点。
+		mediaSwitchUntil = 0
 		console.error('播放器错误', error)
 		app.removeAttribute('data-loading')
 		revealPlayerControls(root)
@@ -673,10 +723,12 @@ async function main() {
 			video.source?.src ?? '',
 		)
 		showNotice(message, 'error', detail, () => {
-			if (currentEpisodeURL) {
-				playEpisode(currentEpisodeURL, {
+			const target = activeTarget
+			if (target) {
+				playEpisode(target.episodeURL, {
 					force: true,
 					startTime: video.currentTime,
+					playlistURL: target.playlistURL,
 				})
 			} else {
 				window.location.reload()
@@ -711,28 +763,36 @@ async function main() {
 	currentSourceURL = rawURL
 
 	const loadSource = async (nextURL: string, initial = false) => {
-		const { playlistURL, episodes } = await resolveSource(nextURL)
+		const request = ++sourceRequest
+		sourceSwitching = true
+		try {
+			const { playlistURL, episodes } = await resolveSource(nextURL)
+			// 解析期间又换了源，丢掉过期结果。
+			if (request !== sourceRequest) return
 
-		if (!initial) savePosition(true)
-		clearEpisodeMenu(root)
-		currentSourceURL = nextURL
-		currentPlaylistURL = playlistURL
-		app.setAttribute('data-loading', '')
-		showNotice('正在加载…')
+			if (!initial) savePosition(true)
+			clearEpisodeMenu(root)
+			currentSourceURL = nextURL
+			app.setAttribute('data-loading', '')
+			showNotice('正在加载…')
 
-		const pageURL = new URL(location.href)
-		pageURL.searchParams.set('url', nextURL)
-		history.replaceState(null, '', pageURL.toString())
+			const pageURL = new URL(location.href)
+			pageURL.searchParams.set('url', nextURL)
+			history.replaceState(null, '', pageURL.toString())
 
-		if (episodes) {
-			setupEpisodes(root, episodes, playlistURL)
-			return
+			if (episodes) {
+				setupEpisodes(root, episodes, playlistURL)
+				return
+			}
+
+			const saved = readSavedEpisode(playlistURL)
+			playEpisode(playlistURL, {
+				playlistURL,
+				startTime: saved?.url === playlistURL ? saved.time : 0,
+			})
+		} finally {
+			if (request === sourceRequest) sourceSwitching = false
 		}
-
-		const saved = readSavedEpisode(playlistURL)
-		playEpisode(playlistURL, {
-			startTime: saved?.url === playlistURL ? saved.time : 0,
-		})
 	}
 
 	mountSourceMenu(root, {

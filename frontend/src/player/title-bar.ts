@@ -66,6 +66,7 @@ class PlayerTitleBarElement extends HTMLElement {
 			window.clearTimeout(this.#resizeTimer)
 			this.#resizeTimer = null
 		}
+		this.#unbind()
 		for (const off of this.#unsubscribe) off()
 		this.#unsubscribe = []
 	}
@@ -108,6 +109,14 @@ class PlayerTitleBarElement extends HTMLElement {
 		this.#bar.addEventListener('click', this.#onClick)
 	}
 
+	#unbind() {
+		this.#bar.removeEventListener('pointerenter', this.#onBarEnter)
+		this.#bar.removeEventListener('pointerleave', this.#onBarLeave)
+		this.#bar.removeEventListener('focusin', this.#onFocusIn)
+		this.#bar.removeEventListener('focusout', this.#onFocusOut)
+		this.#bar.removeEventListener('click', this.#onClick)
+	}
+
 	#onBarEnter = () => {
 		this.#hovered = true
 		this.#applyVisibility()
@@ -148,6 +157,7 @@ class PlayerTitleBarElement extends HTMLElement {
 	async #initV10Sync() {
 		await customElements.whenDefined('video-player')
 		await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+		if (!this.isConnected) return
 
 		const player = document.querySelector<VideoPlayerElement>('video-player')
 		const store = player?.store
@@ -177,6 +187,7 @@ class PlayerTitleBarElement extends HTMLElement {
 	async #initRuntime() {
 		try {
 			const { Events, Window } = await import('@wailsio/runtime')
+			if (!this.isConnected) return
 			this.#window = Window
 			for (const button of this.querySelectorAll<HTMLButtonElement>(
 				'button[data-action]',

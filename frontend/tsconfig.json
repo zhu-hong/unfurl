@@ -20,5 +20,11 @@
 			"@/*": ["./src/*"]
 		}
 	},
-	"include": ["src", "bindings", "vite.config.ts", "vite.player.config.ts"]
+	"include": [
+		"src",
+		"bindings",
+		"vite.config.ts",
+		"vite.player.config.ts",
+		"vitest.config.ts"
+	]
 }

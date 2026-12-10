@@ -1,4 +1,6 @@
 import { API_BASE } from '../config/app'
+import { IPTV_PLAYLIST_URL } from '../config/iptv'
+import { fetchJSON } from '../lib/http-core'
 import { injectShadowStyle } from './shadow-style'
 import sourceMenuStyles from './source-menu.css?inline'
 
@@ -9,13 +11,14 @@ interface MediaMenuElement extends HTMLElement {
 interface Subscription {
 	id: string
 	name: string
+	episodeCount?: number
 }
 
 interface SourceItem {
 	key: string
 	name: string
 	url: string
-	fixed?: boolean
+	episodeCount?: number
 }
 
 export interface SourceMenuOptions {
@@ -26,7 +29,6 @@ export interface SourceMenuOptions {
 const TRIGGER_ID = 'unfurl-source-trigger'
 const MENU_ID = 'unfurl-source-menu'
 const IPTV_NAME = 'IPTV'
-const IPTV_URL = 'http://192.168.2.100:1905/interface.m3u'
 /** 超过这个订阅数才显示过滤框；固定 IPTV 不算订阅。 */
 const FILTER_MIN_SUBSCRIPTIONS = 20
 const LIST_TIMEOUT_MS = 10_000
@@ -36,51 +38,28 @@ function subscriptionURL(id: string): string {
 }
 
 async function fetchSubscriptions(): Promise<SourceItem[]> {
-	const controller = new AbortController()
-	const timer = window.setTimeout(() => controller.abort(), LIST_TIMEOUT_MS)
-
-	try {
-		let response: Response
-		try {
-			response = await fetch(`${API_BASE}/api/bf/subscriptions`, {
-				headers: { Accept: 'application/json' },
-				signal: controller.signal,
-			})
-		} catch (cause) {
-			const message = controller.signal.aborted
-				? '订阅列表加载超时'
-				: '订阅列表请求失败'
-			throw new Error(message, { cause })
-		}
-
-		if (!response.ok) {
-			let message = `订阅列表请求失败（HTTP ${response.status}）`
-			try {
-				const body = (await response.json()) as {
-					error?: { message?: string }
-				}
-				if (body.error?.message) message = body.error.message
-			} catch (cause) {
-				console.warn('读取订阅列表错误响应失败', cause)
-			}
-			throw new Error(message)
-		}
-
-		let data: Subscription[]
-		try {
-			data = (await response.json()) as Subscription[]
-		} catch (cause) {
-			throw new Error('订阅列表返回的不是有效 JSON', { cause })
-		}
-
-		return data.map((subscription) => ({
-			key: `sub:${subscription.id}`,
-			name: subscription.name,
-			url: subscriptionURL(subscription.id),
-		}))
-	} finally {
-		window.clearTimeout(timer)
+	const data = await fetchJSON<Subscription[]>(
+		`${API_BASE}/api/bf/subscriptions`,
+		{ headers: { Accept: 'application/json' } },
+		{
+			timeoutMs: LIST_TIMEOUT_MS,
+			messages: {
+				timeout: '订阅列表加载超时',
+				network: '订阅列表请求失败',
+				status: (status) => `订阅列表请求失败（HTTP ${status}）`,
+			},
+		},
+	)
+	if (!Array.isArray(data)) {
+		throw new Error('订阅列表返回的不是数组')
 	}
+
+	return data.map((subscription) => ({
+		key: `sub:${subscription.id}`,
+		name: subscription.name,
+		url: subscriptionURL(subscription.id),
+		episodeCount: subscription.episodeCount,
+	}))
 }
 
 /**
@@ -163,7 +142,6 @@ export function mountSourceMenu(
 
 	const list = document.createElement('div')
 	list.className = 'unfurl-source-list'
-	list.setAttribute('role', 'list')
 
 	const form = document.createElement('form')
 	form.className = 'unfurl-source-manual'
@@ -198,6 +176,7 @@ export function mountSourceMenu(
 	controlsEnd.prepend(trigger)
 
 	const rows = new Map<string, HTMLButtonElement>()
+	const items = new Map<string, SourceItem>()
 	let subscriptions: SourceItem[] = []
 	let subscriptionsLoaded = false
 	let subscriptionsLoading = false
@@ -240,7 +219,6 @@ export function mountSourceMenu(
 		row.dataset.sourceKey = item.key
 		row.dataset.sourceUrl = item.url
 		row.title = item.name
-		row.setAttribute('role', 'listitem')
 
 		const name = document.createElement('span')
 		name.className = 'unfurl-source-name'
@@ -251,25 +229,32 @@ export function mountSourceMenu(
 		check.setAttribute('name', 'check')
 		check.className = 'unfurl-source-check'
 
-		row.append(name, check)
+		row.append(name)
+		if (item.episodeCount) {
+			const count = document.createElement('span')
+			count.className = 'unfurl-source-count'
+			count.textContent = `${item.episodeCount} 集`
+			row.append(count)
+		}
+		row.append(check)
 		row.addEventListener('click', () => {
 			if (switching) return
 			void selectSource(item.url, item.name)
 		})
 		rows.set(item.key, row)
+		items.set(item.key, item)
 		return row
 	}
 
 	const iptvRow = createRow({
 		key: 'iptv',
 		name: IPTV_NAME,
-		url: IPTV_URL,
-		fixed: true,
+		url: IPTV_PLAYLIST_URL,
 	})
 	list.append(iptvRow)
 
 	function findName(url: string): string {
-		if (url === IPTV_URL) return IPTV_NAME
+		if (url === IPTV_PLAYLIST_URL) return IPTV_NAME
 		const match = subscriptions.find((item) => item.url === url)
 		if (match) return match.name
 		return url ? '自定义地址' : '未加载'
@@ -279,11 +264,7 @@ export function mountSourceMenu(
 		const currentURL = options.getCurrentURL()
 		headerCurrent.textContent = `当前：${findName(currentURL)}`
 		for (const [key, row] of rows) {
-			const item =
-				key === 'iptv'
-					? { url: IPTV_URL }
-					: subscriptions.find((candidate) => candidate.key === key)
-			const current = item?.url === currentURL
+			const current = items.get(key)?.url === currentURL
 			row.setAttribute('aria-current', String(current))
 		}
 	}
@@ -295,7 +276,7 @@ export function mountSourceMenu(
 				row.hidden = false
 				continue
 			}
-			const item = subscriptions.find((candidate) => candidate.key === key)
+			const item = items.get(key)
 			row.hidden = Boolean(
 				item && keyword && !item.name.toLowerCase().includes(keyword),
 			)

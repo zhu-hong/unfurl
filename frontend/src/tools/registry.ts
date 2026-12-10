@@ -1,5 +1,6 @@
 import { ListVideo, type LucideIcon, Scissors, Tv } from 'lucide-react'
 import { type ComponentType, lazy } from 'react'
+import { IPTV_ADMIN_URL } from '@/config/iptv'
 
 // One tool is one directory under src/tools/<id>: the page, its API client and
 // its subcomponents live together. The registry only carries what the shell
@@ -45,7 +46,7 @@ export const tools: Tool[] = [
 		name: 'IPTV',
 		group: 'IPTV',
 		icon: Tv,
-		url: 'http://192.168.2.100:1905/admin',
+		url: IPTV_ADMIN_URL,
 	},
 ]
 

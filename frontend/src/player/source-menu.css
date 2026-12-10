@@ -223,6 +223,13 @@
 	opacity: 0;
 }
 
+.unfurl-source-count {
+	flex: none;
+	color: var(--media-muted-foreground, rgba(255, 255, 255, 0.65));
+	font-size: 0.6875rem;
+	font-variant-numeric: tabular-nums;
+}
+
 .unfurl-source-item[aria-current="true"] .unfurl-source-check {
 	opacity: 1;
 }
