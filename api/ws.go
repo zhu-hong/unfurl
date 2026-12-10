@@ -231,33 +231,15 @@ func newMessageFrame(id, name string, in incomingFrame) (messageFrame, bool) {
 		TS:   time.Now().UnixMilli(),
 	}
 
-	switch in.Kind {
-	case "text":
-		text := strings.TrimSpace(in.Text)
-		if text == "" || utf8.RuneCountInString(text) > chatMaxTextRunes {
-			return messageFrame{}, false
-		}
-		frame.Text = text
-	case "file":
-		if in.File == nil {
-			return messageFrame{}, false
-		}
-		fileName := strings.TrimSpace(in.File.Name)
-		if fileName == "" || utf8.RuneCountInString(fileName) > chatMaxFileName {
-			return messageFrame{}, false
-		}
-		if in.File.Size < 0 || len(in.File.Mime) > chatMaxMimeLen || !validFileURL(in.File.URL) {
-			return messageFrame{}, false
-		}
-		frame.File = &fileDTO{
-			Name: fileName,
-			Size: in.File.Size,
-			Mime: in.File.Mime,
-			URL:  in.File.URL,
-		}
-	default:
+	if in.Kind != "text" {
 		return messageFrame{}, false
 	}
+
+	text := strings.TrimSpace(in.Text)
+	if text == "" || utf8.RuneCountInString(text) > chatMaxTextRunes {
+		return messageFrame{}, false
+	}
+	frame.Text = text
 
 	return frame, true
 }

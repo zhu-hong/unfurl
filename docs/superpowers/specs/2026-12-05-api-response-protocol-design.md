@@ -102,7 +102,7 @@ Unfurl 的前端通过本机 HTTP 服务调用后端：Wails 窗口走回环，�
 
 ### 5.4 例外端点
 
-body 的 Content-Type 不是 `application/json` 的端点属于例外，目前有三处：`GET /api/bf/adblock/playlist`（`application/vnd.apple.mpegurl`，IINA 直接取）、`GET /api/bf/subscriptions/:id/playlist.m3u`（`audio/x-mpegurl`，浏览器按链接下载）和 `GET /api/files/:id`（Content-Type 是上传时的文件类型，浏览器直接下载）。
+body 的 Content-Type 不是 `application/json` 的端点属于例外，目前有两处：`GET /api/bf/adblock/playlist`（`application/vnd.apple.mpegurl`，IINA 直接取）和 `GET /api/bf/subscriptions/:id/playlist.m3u`（`audio/x-mpegurl`，浏览器按链接下载）。
 
 例外规则：
 

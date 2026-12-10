@@ -11,7 +11,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"local/unfurl/internal/repo/chatfiles"
 	"local/unfurl/internal/repo/remotehttp"
 	"local/unfurl/internal/usecase/adblock"
 	"local/unfurl/internal/usecase/chat"
@@ -28,18 +27,10 @@ func newTestService(source adblock.PlaylistSource, launcher adblock.Launcher) *a
 }
 
 func newTestEngine(upstream *httptest.Server, launcher adblock.Launcher) *gin.Engine {
-	store, err := chatfiles.NewTemp()
-	if err != nil {
-		panic(err)
-	}
-	if _, err := store.Put("probe-file", "probe.txt", "text/plain", []byte("probe")); err != nil {
-		panic(err)
-	}
 	return NewRouter(http.NotFoundHandler(), Deps{
 		AdBlock:       newTestService(remotehttp.New(upstream.Client()), launcher),
 		Subscriptions: newTestSubscriptionService(),
 		Chat:          chat.NewHub(20),
-		ChatFiles:     store,
 	})
 }
 

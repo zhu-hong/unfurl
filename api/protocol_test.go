@@ -75,16 +75,15 @@ func TestUnknownUsecaseErrorIsInternal(t *testing.T) {
 // apiProbe describes one /api endpoint far enough to call it successfully and
 // to know what a successful response must look like.
 type apiProbe struct {
-	method         string
-	path           func(upstreamURL string) string
-	route          string // route template for the coverage table; empty means path is the template
-	body           func(upstreamURL string) string
-	want           string // "json", "raw" (non-JSON body), "empty" (204) or "upgrade" (101)
-	contentType    string // response type required when want is "raw"
-	reqContentType string // request body type; empty means application/json
-	status         int    // expected success status; 0 means 200
-	failurePath    string // path for the malformed probe; empty means the same as path
-	skipFailure    bool   // true when no malformed request can be built
+	method      string
+	path        func(upstreamURL string) string
+	route       string // route template for the coverage table; empty means path is the template
+	body        func(upstreamURL string) string
+	want        string // "json", "raw" (non-JSON body), "empty" (204) or "upgrade" (101)
+	contentType string // required when want is "raw"
+	status      int    // expected success status; 0 means 200
+	failurePath string // path for the malformed probe; empty means the same as path
+	skipFailure bool   // true when no malformed request can be built
 }
 
 var apiEndpoints = []apiProbe{
@@ -155,22 +154,6 @@ var apiEndpoints = []apiProbe{
 		path:   func(string) string { return "/api/ws?id=probe-client&name=probe" },
 		want:   "upgrade",
 	},
-	{
-		method:         http.MethodPost,
-		path:           func(string) string { return "/api/files?id=probe-client&name=probe&filename=probe.txt" },
-		body:           func(string) string { return "probe" },
-		reqContentType: "text/plain",
-		want:           "json",
-		status:         http.StatusCreated,
-	},
-	{
-		method:      http.MethodGet,
-		path:        func(string) string { return "/api/files/probe-file" },
-		route:       "/api/files/:id",
-		want:        "raw",
-		contentType: "text/plain",
-		failurePath: "/api/files/missing",
-	},
 }
 
 // barePath strips the query so a probe can be turned into a malformed request.
@@ -222,11 +205,7 @@ func TestAPIEndpointProtocolCoverage(t *testing.T) {
 			}
 			req := httptest.NewRequest(p.method, p.path(upstream.URL), body)
 			if p.body != nil {
-				contentType := p.reqContentType
-				if contentType == "" {
-					contentType = "application/json"
-				}
-				req.Header.Set("Content-Type", contentType)
+				req.Header.Set("Content-Type", "application/json")
 			}
 			engine.ServeHTTP(rec, req)
 

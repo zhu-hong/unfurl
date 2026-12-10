@@ -17,7 +17,6 @@ import (
 	"local/unfurl/internal/platform/filesaver"
 	"local/unfurl/internal/platform/player"
 	"local/unfurl/internal/platform/tray"
-	"local/unfurl/internal/repo/chatfiles"
 	"local/unfurl/internal/repo/remotehttp"
 	"local/unfurl/internal/repo/subscriptions"
 	"local/unfurl/internal/server"
@@ -131,12 +130,7 @@ func main() {
 	)
 
 	// 聊天室是单进程内存房间：连接、成员和消息都不落盘，重启即空。
-	// 上传的文件只活到进程退出，临时目录随之删除。
 	chatHub := chat.NewHub(20)
-	chatFileStore, chatFileErr := chatfiles.NewTemp()
-	if chatFileErr != nil {
-		log.Printf("chat file storage unavailable: %v", chatFileErr)
-	}
 
 	// Start the HTTP service before the UI runs. Binding happens here rather
 	// than in a goroutine so a port conflict fails fast.
@@ -144,7 +138,6 @@ func main() {
 		AdBlock:       adblockService,
 		Subscriptions: subscriptionService,
 		Chat:          chatHub,
-		ChatFiles:     chatFileStore,
 	}))
 	if err := httpServer.Start(); err != nil {
 		log.Fatalf("failed to start http server: %v", err)
@@ -157,11 +150,6 @@ func main() {
 		// WebSocket 连接是 hijack 的，http.Server.Shutdown 既不等也不关。
 		// 先让 Hub 发关闭帧，留 100ms 给帧发出，再关 HTTP。
 		chatHub.Close()
-		if chatFileStore != nil {
-			if err := chatFileStore.Close(); err != nil {
-				log.Printf("failed to clear chat files: %v", err)
-			}
-		}
 		time.Sleep(100 * time.Millisecond)
 
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -66,9 +66,9 @@
 {"type":"ping"}
 ```
 
-文件消息不由客户端直接发：客户端先把文件上传到 `POST /api/files`，服务端存好后自己广播一条 `kind=file` 的消息。
+`kind` 是消息类型：下行有 `text` 和 `file`，上行只接受 `text`，其他值回 `chat_bad_message`。
 
-`kind` 是消息类型，目前只有 `text` 和 `file`，未知值回 `chat_bad_message`。文件消息只描述文件，不承载内容：服务端不下载、不存储、不检查 URL 可达性，`url` 由发送方保证。校验规则：`name` trim 后 1..255 rune，`size >= 0`，`mime` 不超过 100 字节，`url` 是不超过 2048 字节的绝对 `http(s)` 地址。
+文件消息只由服务端产生，形状是 `{"kind":"file","file":{"name","size","mime","url"}}`：`name` 是原始文件名，`size` 是字节数，`mime` 是上传时的类型，`url` 是下载地址。文件上传协议还没设计，这一版只定消息形状和这四个字段，字段约束随上传方案一起定。
 
 `id`、`from`、`ts` 一律由服务端生成，不信任客户端。`ts` 是 `UnixMilli`。
 
@@ -85,19 +85,10 @@
 - 连接数上限 20，按 `id` 计。局域网小工具，上限是防误连，不是防攻击。
 - 心跳失败立即 `Leave` 并关闭连接，不留要等三十多秒才消失的幽灵成员。
 
-### 文件
-
-- `POST /api/files?id=<ID>&name=<昵称>&filename=<文件名>`：body 是文件原始字节，`Content-Type` 是文件类型。上限 50 MiB，超出返回 413。服务端存进系统临时目录，生成 32 位十六进制 id。
-- 上传成功后广播一条 `kind=file` 消息：`from` 用上传者的 id 和昵称，`url` 按请求主机拼成 `http://<host>/api/files/<id>`；接口本身返回同一份元信息，201。
-- `GET /api/files/:id`：下载。`Content-Type` 用上传时的类型，`Content-Disposition` 带原文件名，找不到返回 404 信封。
-- 文件只活到进程退出：`internal/repo/chatfiles` 启动时建 `os.MkdirTemp`，退出 `RemoveAll`。不写配置目录，不做持久化。
-- 上传不要求上传者当前在房间里；`id` 和昵称只用于生成消息的 `from`。
-
 ### 与现有分层
 
 - `internal/domain/chat`：`Member` 和 ID、昵称的校验规则，无 IO、无框架引用。帧类型（DTO）留在 `api` 层。
 - `internal/usecase/chat`：Hub 和 `Conn` 接口，只依赖 domain；它把 `Member`、`ValidID`、`ValidName` 重新导出，`api` 只 import 这一个包。
-- `internal/repo/chatfiles`：临时文件存储，启动建目录、退出删除，只在内存里维护 id → 元信息。
 - `api/ws.go`：升级、参数解析、JSON 编解码、错误码映射。`api.Deps` 增加 `Chat *chat.Hub`。
 - `main.go`：创建 Hub，传给 `api.NewRouter`，`shutdownHTTP` 里先 `hub.Close()`，留 100ms 让关闭帧发出，再 `httpServer.Shutdown`。
 
@@ -159,9 +150,7 @@ export function createChat(options: {
 ## 测试
 
 - `internal/usecase/chat`：两个客户端加入后广播都能收到；`Leave` 后 `members` 不再包含；慢消费者被移出且不影响其他人；`Close` 后所有连接被关；同一 ID 重连顶替旧连接；收到消息后不保留任何副本，断开重连拿不到旧消息。
-- `internal/repo/chatfiles`：保存后能读回、`Get` 未知 id 返回 false、`Close` 删除目录并清空索引、`Put` 保留调用方给的 id。
-- `api/files_test.go`：上传后 201 且广播到达 WebSocket 客户端、下载内容与 Content-Type 正确、缺参 400、未知 id 404。
-- `api/ws_test.go`：`httptest.NewServer` + `websocket.Dial` 走真实握手，断言收到 `welcome`、发一条文字消息后双方都收到且 `kind == "text"`、发一条文件消息后双方都收到完整 `file` 元信息、缺 `kind`、未知 `kind`、缺 `url`、非 http(s) URL、空文件名、负 `size` 都回 `chat_bad_message` 且连接不断、`ping` 收到 `pong`、加入通知文案、一方断开后另一方收到含 `离开了聊天` 的成员帧、无 `Upgrade` 头返回 400 信封、姓名非法返回 400。
+- `api/ws_test.go`：`httptest.NewServer` + `websocket.Dial` 走真实握手，断言收到 `welcome`、发一条文字消息后双方都收到且 `kind == "text"`、缺 `kind`、未知 `kind`、空文本、超长文本、客户端发 `kind=file` 都回 `chat_bad_message` 且连接不断、`ping` 收到 `pong`、加入通知文案、一方断开后另一方收到含 `离开了聊天` 的成员帧、无 `Upgrade` 头返回 400 信封、姓名非法返回 400。
 - 满员：连满 20 个后第 21 个收到 `chat_full` 帧和 4001 close，前 20 个不受影响。
 - `api/protocol_test.go`：`apiProbe` 增加 `want: "upgrade"`，通用循环跳过它，用真 server 断言 101。满员不产生 HTTP 错误码，`protocolCodes` 不新增。
 - 前端：`pnpm typecheck`、`pnpm format`。连接模块没有调用方，用 `wscat` 或临时脚本按同样的 URL 和消息格式验证，验证完删掉脚本。

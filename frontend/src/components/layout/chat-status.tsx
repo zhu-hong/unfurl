@@ -9,8 +9,8 @@ import {
 	PopoverTitle,
 	PopoverTrigger,
 } from '@/components/ui/popover'
-import { getOrCreateClientID, getOrCreateName } from '@/lib/chat'
-import { restartChat } from '@/lib/chat-session'
+import { getOrCreateClientID } from '@/lib/chat'
+import { getOrCreateName, restartChat } from '@/lib/chat-session'
 import { useChatStore } from '@/lib/chat-store'
 
 const STATE_LABEL = {

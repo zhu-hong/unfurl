@@ -12,7 +12,6 @@ import (
 
 	"github.com/coder/websocket"
 
-	"local/unfurl/internal/repo/chatfiles"
 	"local/unfurl/internal/usecase/chat"
 )
 
@@ -21,13 +20,7 @@ import (
 func chatServer(t *testing.T, maxClients int) (*httptest.Server, *chat.Hub) {
 	t.Helper()
 	hub := chat.NewHub(maxClients)
-	store, err := chatfiles.NewTemp()
-	if err != nil {
-		t.Fatalf("new chat file store: %v", err)
-	}
-	t.Cleanup(func() { store.Close() })
-
-	server := httptest.NewServer(NewRouter(http.NotFoundHandler(), Deps{Chat: hub, ChatFiles: store}))
+	server := httptest.NewServer(NewRouter(http.NotFoundHandler(), Deps{Chat: hub}))
 	t.Cleanup(server.Close)
 	return server, hub
 }
@@ -305,34 +298,6 @@ func TestChatSocketLeaveNotice(t *testing.T) {
 	}
 	if left.Notice != "乙 离开了聊天" {
 		t.Fatalf("notice = %q", left.Notice)
-	}
-}
-
-func TestChatSocketFileMessage(t *testing.T) {
-	server, _ := chatServer(t, 20)
-
-	a := dialChat(t, server, "client-a", "甲")
-	readFrame[welcomeFrame](t, a)
-	readFrame[membersFrame](t, a)
-
-	b := dialChat(t, server, "client-b", "乙")
-	readFrame[welcomeFrame](t, b)
-	readFrame[membersFrame](t, b)
-	readFrame[membersFrame](t, a)
-
-	writeFrame(t, a, `{"type":"message","kind":"file","file":{"name":"截图.png","size":184320,"mime":"image/png","url":"http://192.168.1.10:12138/files/abc"}}`)
-
-	for name, conn := range map[string]*websocket.Conn{"a": a, "b": b} {
-		msg := readFrame[messageFrame](t, conn)
-		if msg.Kind != "file" || msg.Text != "" {
-			t.Fatalf("file message for %s = %+v", name, msg)
-		}
-		if msg.File == nil || msg.File.Name != "截图.png" || msg.File.Size != 184320 || msg.File.Mime != "image/png" {
-			t.Fatalf("file payload for %s = %+v", name, msg.File)
-		}
-		if msg.File.URL != "http://192.168.1.10:12138/files/abc" {
-			t.Fatalf("file url for %s = %q", name, msg.File.URL)
-		}
 	}
 }
 

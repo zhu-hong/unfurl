@@ -2,8 +2,6 @@ import { customAlphabet } from 'nanoid'
 import { API_BASE } from '@/config/app'
 
 const ID_KEY = 'chat:id'
-const NAME_KEY = 'chat:name'
-const DEFAULT_NAME_PREFIX = '设备-'
 const TEXT_LIMIT = 2000
 const RECONNECT_MIN_MS = 1000
 const RECONNECT_MAX_MS = 10000
@@ -88,41 +86,6 @@ export function getOrCreateClientID(): string {
 	} catch (error) {
 		console.warn('chat: 无法读写 localStorage，本次会话使用临时 ID', error)
 		return newClientID()
-	}
-}
-
-// uploadChatFile 把文件交给服务端，服务端存好后再广播一条文件消息；
-// 客户端自己不发文件消息。失败时抛错，由调用方决定怎么提示。
-export async function uploadChatFile(file: File): Promise<ChatFile> {
-	const id = getOrCreateClientID()
-	const name = getOrCreateName()
-	const endpoint = `${API_BASE}/api/files?id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}&filename=${encodeURIComponent(file.name)}`
-
-	const response = await fetch(endpoint, {
-		method: 'POST',
-		headers: { 'Content-Type': file.type || 'application/octet-stream' },
-		body: file,
-	})
-	if (!response.ok) {
-		console.warn('chat: 文件上传失败', response.status)
-		throw new Error(`上传失败（HTTP ${response.status}）`)
-	}
-	return (await response.json()) as ChatFile
-}
-
-// getOrCreateName 给启动即连一个可读的默认昵称；以后 UI 改昵称时覆盖同一个 key。
-export function getOrCreateName(): string {
-	const fallback = DEFAULT_NAME_PREFIX + getOrCreateClientID().slice(0, 4)
-	try {
-		const stored = localStorage.getItem(NAME_KEY)
-		if (stored) {
-			return stored
-		}
-		localStorage.setItem(NAME_KEY, fallback)
-		return fallback
-	} catch (error) {
-		console.warn('chat: 无法读写昵称，使用临时昵称', error)
-		return fallback
 	}
 }
 
