@@ -27,7 +27,7 @@ export function ChatStatus() {
 	const members = useChatStore((s) => s.members)
 	const error = useChatStore((s) => s.error)
 	const identityId = useUserStore((s) => s.id)
-	// 自己由右下角这个入口代表，面板里只列其他设备。
+	// 自己由右下角这个入口代表，面板里只列其他成员。
 	const others = members.filter((member) => member.id !== identityId)
 
 	const dot =
@@ -53,21 +53,20 @@ export function ChatStatus() {
 				<PopoverContent side="top" align="end" className="w-64 gap-3">
 					<PopoverHeader>
 						<PopoverTitle>{STATE_LABEL[state]}</PopoverTitle>
-						{error ? (
+						{error && (
 							<PopoverDescription className="text-destructive">
 								{error.message}
 							</PopoverDescription>
-						) : (
-							state === 'open' && (
-								<PopoverDescription>
-									{members.length} 台设备在线
-								</PopoverDescription>
-							)
 						)}
 					</PopoverHeader>
 					{others.length > 0 && (
 						<div className="flex flex-col gap-1.5">
-							<span className="text-xs text-muted-foreground">其他设备</span>
+							<div className="flex items-baseline gap-1.5 text-xs">
+								<span className="text-muted-foreground">其余成员</span>
+								<span className="font-medium text-foreground tabular-nums">
+									{others.length}
+								</span>
+							</div>
 							<ul className="flex max-h-48 flex-col gap-1 overflow-auto">
 								{others.map((member) => (
 									<li

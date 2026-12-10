@@ -56,7 +56,7 @@ export function ProfileSection() {
 							<div className="min-w-0 text-sm">
 								<div className="truncate">改为「{trimmed}」</div>
 								<div className="text-xs text-muted-foreground">
-									头像会重新生成，其他设备会看到新昵称。
+									头像会重新生成，其他人会看到新昵称。
 								</div>
 							</div>
 						</div>
