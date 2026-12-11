@@ -122,7 +122,7 @@ export function createChat(options: {
 ```
 
 - URL：`API_BASE.replace(/^http/, 'ws')`，拼 `/api/ws`，`id` 和 `name` 都 `encodeURIComponent`。`API_BASE` 已经区分 Wails 回环与浏览器 `location.origin`，不要另写。
-- `id` 用 `nanoid` 的自定义字母表生成 12 位小写字母数字，存在 `localStorage` 的 `user:id`（旧 `chat:id` 自动迁移），跨会话稳定。不用 `crypto.randomUUID()`：局域网用 `http://<IP>:12138` 打开时不是安全上下文，那个 API 不存在。
+- `id` 用 `nanoid` 的自定义字母表生成 12 位小写字母数字，存在 `localStorage` 的 `user:id`，跨会话稳定。不用 `crypto.randomUUID()`：局域网用 `http://<IP>:12138` 打开时不是安全上下文，那个 API 不存在。
 - 默认昵称 `设备-` 加 ID 前 4 位，存在 `user:name`；昵称在设置里改，`rename` 帧只改显示名，ID 不变。
 - `rename(name)`：更新本地记录，连接打开时发 `rename` 帧；没连上只改本地，下次建连用新名字。
 - 重连：1s 起，翻倍，封顶 10s，不设次数上限，一直试到成功；只有收到 `chat_full` 错误帧或关闭码 `4002`（同一身份在别处连上）才停止并把状态置为 `closed`，由调用方决定是否重试。非 `chat_full` 的错误帧只更新错误，不改连接状态——服务端回完错误帧不会断连。

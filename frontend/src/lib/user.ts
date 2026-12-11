@@ -3,9 +3,6 @@ import { create } from 'zustand'
 
 const ID_KEY = 'user:id'
 const NAME_KEY = 'user:name'
-// 身份最早存在聊天模块的键里；迁移到 user:* 但保留旧键，已连过网的设备不换 id。
-const LEGACY_ID_KEY = 'chat:id'
-const LEGACY_NAME_KEY = 'chat:name'
 
 export const USER_NAME_LIMIT = 24
 
@@ -22,21 +19,13 @@ export type RenameResult =
 	| { ok: true; name: string }
 	| { ok: false; error: string }
 
-function readStored(key: string, legacyKey: string): string | null {
+function readStored(key: string): string | null {
 	try {
-		const stored = localStorage.getItem(key)
-		if (stored) {
-			return stored
-		}
-		const legacy = localStorage.getItem(legacyKey)
-		if (legacy) {
-			localStorage.setItem(key, legacy)
-			return legacy
-		}
+		return localStorage.getItem(key)
 	} catch (cause) {
 		console.warn('user: 读取本地身份失败', cause)
+		return null
 	}
-	return null
 }
 
 function writeStored(key: string, value: string): void {
@@ -52,12 +41,12 @@ function defaultName(id: string): string {
 }
 
 function loadIdentity(): UserIdentity {
-	let id = readStored(ID_KEY, LEGACY_ID_KEY)
+	let id = readStored(ID_KEY)
 	if (!id) {
 		id = newUserID()
 		writeStored(ID_KEY, id)
 	}
-	let name = readStored(NAME_KEY, LEGACY_NAME_KEY)
+	let name = readStored(NAME_KEY)
 	if (!name) {
 		name = defaultName(id)
 		writeStored(NAME_KEY, name)
