@@ -1,5 +1,6 @@
 import { mustQuery } from '../shared/dom'
-import { showNotice } from '../ui/notice'
+import { releasePlayerControls } from '../ui/controls'
+import { hideNotice, isNoticeError, showError } from '../ui/notice'
 import { HLS_MIME, mediaTypeFor } from './playlist'
 import { writeSavedEpisode } from './resume'
 
@@ -77,6 +78,11 @@ export function clearMediaSwitchWindow(): void {
 	mediaSwitchUntil = 0
 }
 
+/** 是否还在换 source 后、元数据到达前的时间窗里。 */
+export function isMediaSwitching(): boolean {
+	return Date.now() < mediaSwitchUntil
+}
+
 /** 直播不记播放位置；HLS 的 streamType 优先，duration 兜底。 */
 function isLiveStream(): boolean {
 	return (
@@ -142,9 +148,8 @@ function startNoVideoWatch(request: number): void {
 			duration: video.duration,
 			streamType: video.streamType,
 		})
-		showNotice(
+		showError(
 			'播放异常：没有视频画面',
-			'error',
 			[
 				'当前环境无法解码这个视频，音频仍在播放。',
 				'可能是 H.265/HEVC 或 4K 编码不受支持。',
@@ -194,11 +199,16 @@ export function playEpisode(
 	const attempt = () => {
 		if (request !== playbackRequest) return
 		video.play().catch((error: unknown) => {
-			if (
-				error instanceof DOMException &&
-				(error.name === 'NotAllowedError' || error.name === 'AbortError')
-			) {
-				return
+			// 换集/换源打断了上一次播放尝试，它的失败不该影响新的加载提示。
+			if (request !== playbackRequest) return
+			if (error instanceof DOMException) {
+				if (error.name === 'AbortError') return
+				// 自动播放被拦：收起加载提示，让中央播放按钮露出来。
+				if (error.name === 'NotAllowedError') {
+					if (!isNoticeError()) hideNotice()
+					releasePlayerControls()
+					return
+				}
 			}
 			console.error('播放失败', error)
 			if (video.error) return
@@ -207,9 +217,8 @@ export function playEpisode(
 				error instanceof Error
 					? `${error.name}: ${error.message}`
 					: String(error)
-			showNotice(
+			showError(
 				'播放失败：无法开始播放',
-				'error',
 				`地址：${episodeURL}\n原因：${reason}`,
 				() =>
 					playEpisode(episodeURL, {

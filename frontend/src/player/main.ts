@@ -6,6 +6,7 @@ import { describePlaybackError, type PlaybackError } from './core/errors'
 import {
 	clearMediaSwitchWindow,
 	getPlaybackTarget,
+	isMediaSwitching,
 	playEpisode,
 	resumeNoVideoWatch,
 	savePosition,
@@ -22,7 +23,7 @@ import {
 	releasePlayerControls,
 	revealPlayerControls,
 } from './ui/controls'
-import { hideNotice, isNoticeError, showNotice } from './ui/notice'
+import { hideNotice, isNoticeError, showError, showLoading } from './ui/notice'
 import { composeTitle, describeSourceURL } from './ui/title'
 import {
 	fitWindowToVideo,
@@ -53,6 +54,30 @@ let currentItemName = ''
 let pageTitle = ''
 // 解析新播放列表期间，旧选集菜单的点击直接忽略。
 let sourceSwitching = false
+
+// 播放中卡顿超过这么久才出加载提示，避免每小段缓冲都闪一下。
+const LOADING_DELAY_MS = 500
+let loadingTimer: number | null = null
+
+function clearLoadingTimer(): void {
+	if (loadingTimer === null) return
+	window.clearTimeout(loadingTimer)
+	loadingTimer = null
+}
+
+/** 收起加载提示；错误提示不归这里管。 */
+function finishLoading(): void {
+	clearLoadingTimer()
+	if (!isNoticeError()) hideNotice()
+}
+
+function showLoadingSoon(): void {
+	if (loadingTimer !== null) return
+	loadingTimer = window.setTimeout(() => {
+		loadingTimer = null
+		if (!isNoticeError()) showLoading()
+	}, LOADING_DELAY_MS)
+}
 
 /** 页面标题和 Wails 原生窗口标题一起更新。 */
 function setPageTitle(title: string) {
@@ -156,17 +181,34 @@ async function main() {
 	hideExtraControls(root)
 	// v10 自带的错误对话框是模态的，会和下面的详细提示叠在一起，直接移除。
 	root.querySelector('media-error-dialog')?.remove()
+	// 皮肤自带的缓冲指示器会和页面自己的加载提示同时出现，只留页面这一套；
+	// controls 里那个只负责隐藏中央播放按钮的 wrapper 保留。
+	root.querySelector('.media-buffering-indicator')?.remove()
 	void mountNativeFullscreenButton(root)
 
 	// 加载期间让控制条保持可用，流卡住时还能切播放源或选集。
 	revealPlayerControls(root)
 	video.addEventListener('loadstart', () => revealPlayerControls(root))
 
-	video.addEventListener('loadedmetadata', () => {
-		clearMediaSwitchWindow()
-		releasePlayerControls()
-		hideNotice()
+	video.addEventListener('loadedmetadata', clearMediaSwitchWindow)
+
+	// 加载提示统一由页面接管：真正播起来才收，播放中卡顿延迟一会儿再出。
+	video.addEventListener('waiting', () => {
+		if (video.paused) return
+		showLoadingSoon()
 	})
+	video.addEventListener('playing', () => {
+		// 真正播起来了，任何提示都该收起：包括上一集留下的错误。
+		clearLoadingTimer()
+		hideNotice()
+		releasePlayerControls()
+	})
+	video.addEventListener('pause', () => {
+		// 换 source 时媒体会补发 pause，别把新集的加载提示关掉。
+		if (isMediaSwitching()) return
+		finishLoading()
+	})
+	video.addEventListener('ended', finishLoading)
 
 	// 自动播放被拦或用户暂停后，无画面检测自己停了；真正播起来再恢复。
 	video.addEventListener('play', resumeNoVideoWatch)
@@ -216,7 +258,7 @@ async function main() {
 			error,
 			video.source?.src ?? '',
 		)
-		showNotice(message, 'error', detail, () => {
+		showError(message, detail, () => {
 			const target = getPlaybackTarget()
 			if (target) {
 				playEpisode(target.episodeURL, {
@@ -268,7 +310,7 @@ async function main() {
 			clearEpisodeMenu(root)
 			currentSourceURL = nextURL
 			applySourceTitle(nextURL, request)
-			showNotice('正在加载…')
+			showLoading()
 
 			const pageURL = new URL(location.href)
 			pageURL.searchParams.set('url', nextURL)
@@ -295,11 +337,11 @@ async function main() {
 	})
 
 	if (!rawURL) {
-		showNotice('缺少播放地址', 'error', '页面地址没有 ?url= 参数')
+		showError('缺少播放地址', '页面地址没有 ?url= 参数')
 		return
 	}
 
-	showNotice('正在加载…')
+	showLoading()
 
 	try {
 		await loadSource(rawURL, true)
@@ -310,9 +352,8 @@ async function main() {
 			error instanceof Error && error.cause instanceof Error
 				? error.cause.message
 				: ''
-		showNotice(
+		showError(
 			message,
-			'error',
 			[cause ? `原因：${cause}` : '', `播放地址：${rawURL}`]
 				.filter(Boolean)
 				.join('\n'),

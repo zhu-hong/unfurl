@@ -26,8 +26,19 @@
 <body>
 	<div id="app">
 		<p id="notice" role="status" aria-live="polite" data-state="loading">
-			<span class="notice-spinner" aria-hidden="true"></span>
-			<span class="notice-text">正在加载…</span>
+			<span class="notice-spinner" aria-hidden="true">
+				<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+					<path d="M9 1.5v3" class="notice-spinner-segment" style="opacity: 0.5; --notice-spinner-delay: 0s" />
+					<path d="m14.5 3.5-2 2" class="notice-spinner-segment" style="opacity: 0.45; --notice-spinner-delay: 0.125s" />
+					<path d="M16.5 9h-3" class="notice-spinner-segment" style="opacity: 0.4; --notice-spinner-delay: 0.25s" />
+					<path d="m14.5 14.5-2-2" class="notice-spinner-segment" style="opacity: 0.35; --notice-spinner-delay: 0.375s" />
+					<path d="M9 16.5v-3" class="notice-spinner-segment" style="opacity: 0.3; --notice-spinner-delay: 0.5s" />
+					<path d="m3.5 14.5 2-2" class="notice-spinner-segment" style="opacity: 0.25; --notice-spinner-delay: 0.625s" />
+					<path d="M1.5 9h3" class="notice-spinner-segment" style="opacity: 0.15; --notice-spinner-delay: 0.75s" />
+					<path d="m3.5 3.5 2 2" class="notice-spinner-segment" style="opacity: 0.1; --notice-spinner-delay: 0.875s" />
+				</svg>
+			</span>
+			<span class="notice-text" hidden></span>
 			<span class="notice-detail" hidden></span>
 			<button id="notice-retry" type="button" hidden>重试</button>
 		</p>
