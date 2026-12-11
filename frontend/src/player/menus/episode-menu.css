@@ -86,10 +86,6 @@
 	display: none;
 }
 
-.unfurl-episode-search::placeholder {
-	color: var(--media-muted-foreground, rgba(255, 255, 255, 0.65));
-}
-
 .unfurl-episode-search:focus-visible {
 	outline-color: var(--media-ring, #fff);
 }

@@ -1,7 +1,7 @@
 import type { Episode } from '../core/playlist'
 import { injectShadowStyle } from '../shared/shadow-style'
 import episodeMenuStyles from './episode-menu.css?inline'
-import { RENDER_LIMIT, selectEpisodes } from './episode-selection'
+import { selectEpisodes } from './episode-selection'
 
 export interface EpisodeMenu {
 	setCurrent(index: number): void
@@ -95,7 +95,6 @@ export function mountEpisodeMenu(
 	search.id = 'unfurl-episode-search'
 	search.name = 'episode-search'
 	search.className = 'unfurl-episode-search'
-	search.placeholder = '搜索集名或序号'
 	search.setAttribute('aria-label', '搜索选集')
 	search.autocomplete = 'off'
 	search.spellcheck = false
@@ -153,11 +152,7 @@ export function mountEpisodeMenu(
 	// 固定池子复用节点：过滤时只改文字和 hidden，不增删 item。
 	// v10 在 item 重新注册时会重新高亮并抢走输入框焦点，复用节点才稳。
 	const pool: EpisodeItemSlot[] = []
-	for (
-		let index = 0;
-		index < Math.min(episodes.length, RENDER_LIMIT);
-		index += 1
-	) {
+	for (let index = 0; index < episodes.length; index += 1) {
 		const element = document.createElement('media-menu-item')
 		element.className =
 			'media-menu-item media-menu-trigger-item unfurl-episode-item'
@@ -188,11 +183,7 @@ export function mountEpisodeMenu(
 	})
 
 	const render = () => {
-		const { items, total, truncated } = selectEpisodes(
-			episodes,
-			currentIndex,
-			search.value,
-		)
+		const items = selectEpisodes(episodes, search.value)
 
 		for (const [slotIndex, slot] of pool.entries()) {
 			const entry = items[slotIndex]
@@ -214,18 +205,8 @@ export function mountEpisodeMenu(
 			}
 		}
 
-		if (!searchEnabled) {
-			hint.textContent = ''
-		} else if (items.length === 0) {
-			hint.textContent = '没有匹配的选集'
-		} else if (search.value.trim()) {
-			// 不显示匹配数量，只在结果被截断时提示继续输入。
-			hint.textContent = truncated ? '结果较多，继续输入缩小范围' : ''
-		} else if (truncated) {
-			hint.textContent = `共 ${total} 集`
-		} else {
-			hint.textContent = ''
-		}
+		hint.textContent =
+			searchEnabled && items.length === 0 ? '没有匹配的选集' : ''
 		hint.hidden = hint.textContent === ''
 	}
 

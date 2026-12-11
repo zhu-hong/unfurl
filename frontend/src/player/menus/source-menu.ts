@@ -1,6 +1,5 @@
 import { API_BASE } from '../../config/app'
 import { IPTV_PLAYLIST_URL } from '../../config/iptv'
-import { subscriptionIDFromPlaylistURL } from '../data/subscription-url'
 import { loadSubscriptions as loadSubscriptionList } from '../data/subscriptions'
 import { injectShadowStyle } from '../shared/shadow-style'
 import sourceMenuStyles from './source-menu.css?inline'
@@ -25,7 +24,7 @@ const TRIGGER_ID = 'unfurl-source-trigger'
 const MENU_ID = 'unfurl-source-menu'
 const IPTV_NAME = 'IPTV'
 /** 超过这个订阅数才显示过滤框；固定 IPTV 不算订阅。 */
-const FILTER_MIN_SUBSCRIPTIONS = 20
+const FILTER_MIN_SUBSCRIPTIONS = 50
 
 function subscriptionURL(id: string): string {
 	return `${API_BASE}/api/bf/subscriptions/${encodeURIComponent(id)}/playlist.m3u?inline=1`
@@ -77,21 +76,11 @@ export function mountSourceMenu(
 	const content = document.createElement('media-menu-content')
 	content.className = 'media-menu-content unfurl-source-content'
 
-	const header = document.createElement('div')
-	header.className = 'unfurl-source-header'
-	const headerTitle = document.createElement('span')
-	headerTitle.className = 'unfurl-source-title'
-	headerTitle.textContent = '播放列表'
-	const headerCurrent = document.createElement('span')
-	headerCurrent.className = 'unfurl-source-current'
-	header.append(headerTitle, headerCurrent)
-
 	const filter = document.createElement('input')
 	filter.type = 'search'
 	filter.id = 'unfurl-source-filter'
 	filter.name = 'source-filter'
 	filter.className = 'unfurl-source-filter'
-	filter.placeholder = '过滤订阅'
 	filter.setAttribute('aria-label', '过滤订阅')
 	filter.autocomplete = 'off'
 	filter.spellcheck = false
@@ -135,10 +124,10 @@ export function mountSourceMenu(
 	error.hidden = true
 
 	// v10 的 media-menu-content 会被它自己的 flex/overflow 规则接管，列表和
-	// 输入框放直接子级里会被压住。这里再包一层，由 body 控制固定头和可滚动列表。
+	// 输入框放直接子级里会被压住。这里再包一层，由 body 控制可滚动列表和底部输入。
 	const body = document.createElement('div')
 	body.className = 'unfurl-source-body'
-	body.append(header, filter, status, list, form, error)
+	body.append(filter, status, list, form, error)
 	content.append(body)
 	menu.append(content)
 	controlsEnd.prepend(menu)
@@ -222,32 +211,8 @@ export function mountSourceMenu(
 	})
 	list.append(iptvRow)
 
-	function looksLikeSubscriptionPlaylist(raw: string): boolean {
-		try {
-			return subscriptionIDFromPlaylistURL(new URL(raw, location.href)) !== null
-		} catch (error) {
-			console.warn('播放列表地址无法解析', raw, error)
-			return false
-		}
-	}
-
-	function findName(url: string): string {
-		if (!url) return '未加载'
-		if (url === IPTV_PLAYLIST_URL) return IPTV_NAME
-
-		const match = subscriptions.find((item) => item.url === url)
-		if (match) return match.name
-
-		// 是订阅列表但名字还没到：先留空，别闪一下「自定义地址」。
-		if (looksLikeSubscriptionPlaylist(url)) return ''
-		return '自定义地址'
-	}
-
 	function refreshCurrent(): void {
 		const currentURL = options.getCurrentURL()
-		const name = findName(currentURL)
-		headerCurrent.textContent = name ? `当前：${name}` : ''
-		headerCurrent.hidden = name === ''
 		for (const [key, row] of rows) {
 			const current = items.get(key)?.url === currentURL
 			row.setAttribute('aria-current', String(current))
