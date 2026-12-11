@@ -310,6 +310,7 @@
 	font-size: 0.6875rem;
 	line-height: 1.4;
 	overflow-wrap: anywhere;
+	text-align: start;
 }
 
 .unfurl-source-error[hidden] {
