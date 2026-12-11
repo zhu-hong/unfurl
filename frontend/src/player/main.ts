@@ -33,7 +33,7 @@ import { composeTitle, describeSourceURL } from './ui/title'
 import {
 	fitWindowToVideo,
 	loadWailsRuntime,
-	mountNativeFullscreenButton,
+	mountFullscreenButton,
 } from './ui/window'
 import './ui/title-bar'
 import './player.css'
@@ -193,7 +193,7 @@ async function main() {
 	// 皮肤自带的缓冲指示器会和页面自己的加载提示同时出现，只留页面这一套；
 	// controls 里那个只负责隐藏中央播放按钮的 wrapper 保留。
 	root.querySelector('.media-buffering-indicator')?.remove()
-	void mountNativeFullscreenButton(root)
+	void mountFullscreenButton(root)
 
 	// 加载期间让控制条保持可用，流卡住时还能切播放源或选集。
 	revealPlayerControls(root)
