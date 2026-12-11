@@ -42,15 +42,26 @@
 		calc(var(--media-spacing, 4px) * 88),
 		calc(100vw - 2rem)
 	) !important;
+	/* v10 默认只给 56×spacing 的高度，这里按可用空间放到 75×spacing。 */
+	height: min(
+		calc(var(--media-spacing, 4px) * 75),
+		var(--media-menu-available-height, 90vh)
+	) !important;
+	max-height: min(
+		calc(var(--media-spacing, 4px) * 75),
+		var(--media-menu-available-height, 90vh)
+	) !important;
 }
 
 .unfurl-source-menu .media-menu-content.unfurl-source-content {
 	overflow: hidden !important;
+	/* 皮肤把菜单内容限在 56×spacing 内，这里放开，让内容跟着弹层一起变高。 */
+	max-height: none !important;
 }
 
 .unfurl-source-content {
 	display: flex;
-	height: min(calc(var(--media-spacing, 4px) * 120), 70vh);
+	height: calc(100% - var(--media-spacing, 4px) * 2);
 	flex-direction: column;
 	min-height: 0;
 }
