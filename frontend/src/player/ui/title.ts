@@ -1,10 +1,8 @@
-import { IPTV_PLAYLIST_URL } from '../config/iptv'
+import { IPTV_PLAYLIST_URL } from '../../config/iptv'
+import { subscriptionIDFromPlaylistURL } from '../data/subscription-url'
 
 /** 去广告播放地址：真正的源在 url 参数里。 */
 const ADBLOCK_PLAYLIST_PATH = '/api/bf/adblock/playlist'
-/** 订阅导出的播放列表地址：/api/bf/subscriptions/<id>/playlist.m3u */
-const SUBSCRIPTION_PLAYLIST_PATH =
-	/^\/api\/bf\/subscriptions\/([^/]+)\/playlist\.m3u$/
 /** 标题里展示的地址最多这么长。 */
 const LABEL_LIMIT = 60
 
@@ -13,15 +11,6 @@ export interface SourceTitle {
 	label: string
 	/** 订阅导出的播放列表地址里的订阅 id。 */
 	subscriptionID: string | null
-}
-
-function decodeSubscriptionID(segment: string): string | null {
-	try {
-		return decodeURIComponent(segment)
-	} catch (error) {
-		console.warn('订阅地址里的 id 无法解码', segment, error)
-		return null
-	}
 }
 
 /** 主机加路径，用来描述认不出来的地址。 */
@@ -36,8 +25,7 @@ function describeURL(url: URL): string {
  * 去广告地址用里面那个源来显示，其余地址直接用自己。
  */
 export function describeSourceURL(url: URL): SourceTitle {
-	const match = url.pathname.match(SUBSCRIPTION_PLAYLIST_PATH)
-	const subscriptionID = match?.[1] ? decodeSubscriptionID(match[1]) : null
+	const subscriptionID = subscriptionIDFromPlaylistURL(url)
 	if (subscriptionID) return { label: '', subscriptionID }
 	if (url.href === IPTV_PLAYLIST_URL) {
 		return { label: 'IPTV', subscriptionID: null }

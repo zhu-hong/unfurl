@@ -1,8 +1,12 @@
-import { API_BASE } from '../config/app'
-import { IPTV_PLAYLIST_URL } from '../config/iptv'
-import { injectShadowStyle } from './shadow-style'
+import { API_BASE } from '../../config/app'
+import { IPTV_PLAYLIST_URL } from '../../config/iptv'
+import { subscriptionIDFromPlaylistURL } from '../data/subscription-url'
+import {
+	loadSubscriptions as loadSubscriptionList,
+	refreshSubscriptions as refreshSubscriptionList,
+} from '../data/subscriptions'
+import { injectShadowStyle } from '../shared/shadow-style'
 import sourceMenuStyles from './source-menu.css?inline'
-import { loadSubscriptions as fetchSubscriptionList } from './subscriptions'
 
 interface MediaMenuElement extends HTMLElement {
 	open: boolean
@@ -221,20 +225,55 @@ export function mountSourceMenu(
 	})
 	list.append(iptvRow)
 
+	function looksLikeSubscriptionPlaylist(raw: string): boolean {
+		try {
+			return subscriptionIDFromPlaylistURL(new URL(raw, location.href)) !== null
+		} catch (error) {
+			console.warn('播放列表地址无法解析', raw, error)
+			return false
+		}
+	}
+
 	function findName(url: string): string {
+		if (!url) return '未加载'
 		if (url === IPTV_PLAYLIST_URL) return IPTV_NAME
+
 		const match = subscriptions.find((item) => item.url === url)
 		if (match) return match.name
-		return url ? '自定义地址' : '未加载'
+
+		// 是订阅列表但名字还没到：先留空，别闪一下「自定义地址」。
+		if (looksLikeSubscriptionPlaylist(url)) return ''
+		return '自定义地址'
 	}
 
 	function refreshCurrent(): void {
 		const currentURL = options.getCurrentURL()
-		headerCurrent.textContent = `当前：${findName(currentURL)}`
+		const name = findName(currentURL)
+		headerCurrent.textContent = name ? `当前：${name}` : ''
+		headerCurrent.hidden = name === ''
 		for (const [key, row] of rows) {
 			const current = items.get(key)?.url === currentURL
 			row.setAttribute('aria-current', String(current))
 		}
+	}
+
+	function visibleRows(): HTMLButtonElement[] {
+		return [
+			...list.querySelectorAll<HTMLButtonElement>(
+				'.unfurl-source-item:not([hidden]):not(:disabled)',
+			),
+		]
+	}
+
+	/** 把一行滚到列表中间，和选集菜单的定位方式一致。 */
+	function centerInList(row: HTMLElement): void {
+		const listRect = list.getBoundingClientRect()
+		const rowRect = row.getBoundingClientRect()
+		const offset = rowRect.top - listRect.top + list.scrollTop
+		list.scrollTop = Math.max(
+			0,
+			offset - (list.clientHeight - rowRect.height) / 2,
+		)
 	}
 
 	function renderList(): void {
@@ -251,35 +290,83 @@ export function mountSourceMenu(
 		}
 	}
 
-	function buildSubscriptionRows(): void {
-		for (const item of subscriptions) {
-			if (rows.has(item.key)) continue
-			list.append(createRow(item))
-		}
+	/** 用新列表替换订阅行：没变化只刷过滤，变了才重建。 */
+	function applySubscriptions(next: SourceItem[]): void {
+		const changed =
+			next.length !== subscriptions.length ||
+			next.some((item, index) => {
+				const current = subscriptions[index]
+				return (
+					!current ||
+					item.key !== current.key ||
+					item.name !== current.name ||
+					item.episodeCount !== current.episodeCount
+				)
+			})
+
+		subscriptions = next
 		filter.hidden = subscriptions.length <= FILTER_MIN_SUBSCRIPTIONS
+
+		if (!changed) {
+			renderList()
+			refreshCurrent()
+			return
+		}
+
+		// 重建前记下焦点是否在列表里，避免把正在输入的过滤框顶走。
+		const restoreFocus = menu.open && list.contains(root.activeElement)
+
+		for (const [key, row] of rows) {
+			if (key === 'iptv') continue
+			row.remove()
+			rows.delete(key)
+			items.delete(key)
+		}
+		for (const item of subscriptions) list.append(createRow(item))
+
 		renderList()
 		refreshCurrent()
+
+		// 重建会丢焦点；焦点原本在列表里就放回当前项，别打断正在输入的过滤框。
+		if (menu.open && restoreFocus) {
+			const current = list.querySelector<HTMLButtonElement>(
+				'.unfurl-source-item[aria-current="true"]',
+			)
+			const target = current && !current.hidden ? current : visibleRows()[0]
+			target?.focus({ preventScroll: true })
+		}
 	}
 
-	async function loadSubscriptions(): Promise<void> {
-		if (subscriptionsLoaded || subscriptionsLoading) return
+	async function syncSubscriptions(): Promise<void> {
+		if (subscriptionsLoading) return
 		subscriptionsLoading = true
-		filter.hidden = true
-		setStatus('正在加载订阅…')
+		const firstLoad = !subscriptionsLoaded
+		if (firstLoad) {
+			filter.hidden = true
+			setStatus('正在加载订阅…')
+		}
+
 		try {
-			subscriptions = (await fetchSubscriptionList()).map((subscription) => ({
-				key: `sub:${subscription.id}`,
-				name: subscription.name,
-				url: subscriptionURL(subscription.id),
-				episodeCount: subscription.episodeCount,
-			}))
+			// 第一次用缓存（标题可能已经拉过），之后每次打开都重新拉一遍。
+			const list = firstLoad
+				? await loadSubscriptionList()
+				: await refreshSubscriptionList()
+			applySubscriptions(
+				list.map((subscription) => ({
+					key: `sub:${subscription.id}`,
+					name: subscription.name,
+					url: subscriptionURL(subscription.id),
+					episodeCount: subscription.episodeCount,
+				})),
+			)
 			subscriptionsLoaded = true
 			setStatus('')
-			buildSubscriptionRows()
 		} catch (cause) {
 			console.error('加载订阅列表失败', cause)
 			const message = cause instanceof Error ? cause.message : '未知错误'
-			setStatusError(message)
+			setStatusError(
+				subscriptionsLoaded ? `订阅列表刷新失败：${message}` : message,
+			)
 		} finally {
 			subscriptionsLoading = false
 		}
@@ -340,12 +427,58 @@ export function mountSourceMenu(
 
 	trigger.addEventListener('click', () => {
 		refreshCurrent()
-		void loadSubscriptions()
+		void syncSubscriptions()
+	})
+
+	// 列表里是普通按钮，v10 的方向键导航只认 media-menu-item，这里自己处理。
+	menu.addEventListener(
+		'keydown',
+		(event) => {
+			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+			const target = event.target as HTMLElement | null
+			if (target?.closest('input, textarea, select')) return
+
+			const candidates = visibleRows()
+			if (candidates.length === 0) return
+
+			event.preventDefault()
+			event.stopPropagation()
+			const index = candidates.findIndex((row) => row === root.activeElement)
+			const step = event.key === 'ArrowDown' ? 1 : -1
+			const next =
+				index < 0
+					? candidates[step > 0 ? 0 : candidates.length - 1]
+					: candidates[
+							Math.min(candidates.length - 1, Math.max(0, index + step))
+						]
+			next?.focus()
+		},
+		true,
+	)
+
+	// 打开时把焦点放到当前项：方向键能直接用，订阅多了也能一眼看到在哪。
+	menu.addEventListener('open-change', (event) => {
+		const { open } = (event as CustomEvent<{ open: boolean }>).detail
+		if (!open) return
+
+		window.requestAnimationFrame(() => {
+			window.requestAnimationFrame(() => {
+				if (!menu.open) return
+				const current = list.querySelector<HTMLButtonElement>(
+					'.unfurl-source-item[aria-current="true"]',
+				)
+				const target = current && !current.hidden ? current : visibleRows()[0]
+				if (!target) return
+				target.focus({ preventScroll: true })
+				centerInList(target)
+			})
+		})
 	})
 
 	filter.addEventListener('input', renderList)
 	statusRetry.addEventListener('click', () => {
-		if (!subscriptionsLoading) void loadSubscriptions()
+		if (subscriptionsLoading) return
+		void syncSubscriptions()
 	})
 	// v10 的菜单会监听方向键/回车等按键，输入框需要自己截住，避免被当成菜单导航。
 	for (const field of [filter, manualInput]) {

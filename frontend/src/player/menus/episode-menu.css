@@ -2,12 +2,12 @@
 .unfurl-episode-trigger {
 	display: flex;
 	align-items: center;
-	max-width: min(12rem, 30vw);
+	max-width: min(calc(var(--media-spacing, 4px) * 48), 30vw);
 	height: var(--media-control-size, 36px);
 	padding-inline: calc(var(--media-spacing, 4px) * 1.5);
 	color: var(--media-foreground, #fff);
 	font: inherit;
-	font-size: 0.8125rem;
+	font-size: calc(var(--media-spacing, 4px) * 3.25);
 	font-weight: 500;
 	line-height: 1;
 	white-space: nowrap;
@@ -39,7 +39,10 @@
 
 .unfurl-episode-menu {
 	/* v10 会把算好的宽度写进内联 --media-menu-width，这里必须盖掉。 */
-	--media-menu-width: min(18rem, 70vw) !important;
+	--media-menu-width: min(
+		calc(var(--media-spacing, 4px) * 72),
+		70vw
+	) !important;
 }
 
 /* 菜单内容自己滚动；列表不再单独做滚动容器。v10 的 .media-menu-content
@@ -55,7 +58,7 @@
 	padding-inline: calc(var(--media-spacing, 4px) * 2);
 	color: var(--media-foreground, #fff);
 	font: inherit;
-	font-size: 0.8125rem;
+	font-size: calc(var(--media-spacing, 4px) * 3.25);
 	line-height: 1;
 	background: var(--media-muted, rgba(255, 255, 255, 0.15));
 	border: 0;
@@ -88,7 +91,7 @@
 		calc(var(--media-spacing, 4px) * 1.5);
 	border-bottom: 1px solid var(--media-muted, rgba(255, 255, 255, 0.15));
 	color: var(--media-muted-foreground, rgba(255, 255, 255, 0.65));
-	font-size: 0.6875rem;
+	font-size: calc(var(--media-spacing, 4px) * 2.75);
 	line-height: 1.4;
 	text-align: center;
 }
@@ -121,4 +124,21 @@
 
 .unfurl-episode-item[aria-current="true"] .unfurl-episode-check {
 	opacity: 1;
+}
+
+/* 上/下一集按钮：挂在播放按钮右边，尺寸和图标继承皮肤按钮。 */
+.unfurl-episode-nav {
+	display: flex;
+	align-items: center;
+	gap: 1px;
+}
+
+.unfurl-episode-nav-button:disabled {
+	cursor: default;
+	opacity: 0.35;
+	pointer-events: none;
+}
+
+.unfurl-episode-prev .unfurl-episode-nav-icon {
+	transform: rotate(180deg);
 }

@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { classifySource, parseEpisodes } from './playlist'
+import {
+	classifySource,
+	HLS_MIME,
+	mediaTypeFor,
+	parseEpisodes,
+} from './playlist'
 
 const base = new URL('http://example.com/list/playlist.m3u')
 
@@ -97,5 +102,34 @@ describe('classifySource', () => {
 		expect(
 			classifySource(new URL('http://example.com/get.php?type=m3u_plus')),
 		).toBe('playlist')
+	})
+
+	it('分片地址不当作可直接播放', () => {
+		expect(classifySource(new URL('https://cdn.example.com/a.ts'))).toBe(
+			'playlist',
+		)
+	})
+})
+
+describe('mediaTypeFor', () => {
+	it('原生视频给对应 MIME', () => {
+		expect(mediaTypeFor(new URL('https://cdn.example.com/a.mp4'))).toEqual({
+			type: 'video/mp4',
+			hls: false,
+		})
+		expect(mediaTypeFor(new URL('https://cdn.example.com/a.webm'))).toEqual({
+			type: 'video/webm',
+			hls: false,
+		})
+	})
+
+	it('HLS 清单和认不出后缀的地址都按 HLS', () => {
+		expect(
+			mediaTypeFor(new URL('https://cdn.example.com/a/index.m3u8')),
+		).toEqual({ type: HLS_MIME, hls: true })
+		expect(mediaTypeFor(new URL('https://cdn.example.com/live'))).toEqual({
+			type: HLS_MIME,
+			hls: true,
+		})
 	})
 })

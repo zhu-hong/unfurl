@@ -7,9 +7,17 @@ export interface Episode {
 const PLAYLIST_TIMEOUT_MS = 10_000
 /** 未知地址最多读这么多内容用于识别，超出就按媒体地址处理。 */
 const SNIFF_LIMIT_BYTES = 4 * 1024 * 1024
-/** 已知媒体扩展名：带这些后缀的地址不再拉一次探测。 */
-const MEDIA_EXTENSION =
-	/\.(m3u8|mp4|m4v|ts|m4s|mov|webm|flv|mp3|m4a|aac|ogg|opus|wav)$/i
+/** HLS 清单的 MIME；没有扩展名的地址都按它处理。 */
+export const HLS_MIME = 'application/vnd.apple.mpegurl'
+/** 浏览器原生就能播的视频容器，按扩展名给 MIME。 */
+const NATIVE_MEDIA_TYPES: Record<string, string> = {
+	'.mp4': 'video/mp4',
+	'.m4v': 'video/mp4',
+	'.mov': 'video/quicktime',
+	'.webm': 'video/webm',
+}
+/** 可直接交给播放器的后缀：HLS 清单和原生视频，必须和上面的表保持一致。 */
+const DIRECT_MEDIA_PATTERN = /\.(m3u8|mp4|m4v|mov|webm)$/i
 
 /**
  * 地址是扩展列表还是直接交给播放器的媒体地址。
@@ -20,7 +28,19 @@ const MEDIA_EXTENSION =
 export function classifySource(url: URL): 'playlist' | 'media' {
 	if (url.pathname.toLowerCase().endsWith('.m3u')) return 'playlist'
 	if (url.pathname.startsWith('/api/')) return 'media'
-	return MEDIA_EXTENSION.test(url.pathname) ? 'media' : 'playlist'
+	return DIRECT_MEDIA_PATTERN.test(url.pathname) ? 'media' : 'playlist'
+}
+
+/**
+ * 播放器该按什么类型加载这个地址：带原生视频后缀的走浏览器直放，
+ * 其余（HLS 清单、本机接口、没后缀的地址）都交给 hls.js。
+ */
+export function mediaTypeFor(url: URL): { type: string; hls: boolean } {
+	const pathname = url.pathname.toLowerCase()
+	const extension = pathname.slice(pathname.lastIndexOf('.'))
+	const type = NATIVE_MEDIA_TYPES[extension]
+	if (type) return { type, hls: false }
+	return { type: HLS_MIME, hls: true }
 }
 
 /** 按引号外的第一个逗号切出集名：属性里的逗号不是分隔符。 */
@@ -109,6 +129,10 @@ export async function resolveSource(rawURL: string): Promise<{
 		url = new URL(rawURL, location.href)
 	} catch (error) {
 		throw new Error('播放地址无效', { cause: error })
+	}
+	// 播放列表菜单已经拦过一次，页面参数也要拦：别的协议交给播放器只会报网络错误。
+	if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+		throw new Error('只支持 http 或 https 地址')
 	}
 
 	if (classifySource(url) === 'media') {

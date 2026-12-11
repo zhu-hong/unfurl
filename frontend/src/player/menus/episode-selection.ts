@@ -1,4 +1,4 @@
-import type { Episode } from './playlist'
+import type { Episode } from '../core/playlist'
 
 export interface IndexedEpisode {
 	episode: Episode

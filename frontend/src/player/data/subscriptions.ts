@@ -1,5 +1,5 @@
-import { API_BASE } from '../config/app'
-import { fetchJSON } from '../lib/http-core'
+import { API_BASE } from '../../config/app'
+import { fetchJSON } from '../../lib/http-core'
 
 export interface SubscriptionSummary {
 	id: string
@@ -9,17 +9,27 @@ export interface SubscriptionSummary {
 
 const LIST_TIMEOUT_MS = 10_000
 
+let cached: SubscriptionSummary[] | null = null
 let pending: Promise<SubscriptionSummary[]> | null = null
 
-/**
- * 订阅列表一个窗口只拉一次：播放列表菜单和标题共用这份数据。
- * 失败时清掉缓存，菜单的重试才会真的重新请求。
- */
+/** 有缓存就直接用，没有才请求。播放器标题在打开时用它。 */
 export function loadSubscriptions(): Promise<SubscriptionSummary[]> {
-	pending ??= fetchSubscriptions().catch((error: unknown) => {
-		pending = null
-		throw error
-	})
+	if (cached) return Promise.resolve(cached)
+	return refreshSubscriptions()
+}
+
+/** 强制重新拉取；成功才更新缓存，失败保留上一次的数据。 */
+export function refreshSubscriptions(): Promise<SubscriptionSummary[]> {
+	if (!pending) {
+		pending = fetchSubscriptions()
+			.then((data) => {
+				cached = data
+				return data
+			})
+			.finally(() => {
+				pending = null
+			})
+	}
 	return pending
 }
 

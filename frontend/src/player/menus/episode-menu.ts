@@ -1,7 +1,7 @@
+import type { Episode } from '../core/playlist'
+import { injectShadowStyle } from '../shared/shadow-style'
 import episodeMenuStyles from './episode-menu.css?inline'
 import { RENDER_LIMIT, selectEpisodes } from './episode-selection'
-import type { Episode } from './playlist'
-import { injectShadowStyle } from './shadow-style'
 
 export interface EpisodeMenu {
 	setCurrent(index: number): void
@@ -18,12 +18,29 @@ interface EpisodeItemSlot {
 
 const MENU_ID = 'unfurl-episode-menu'
 const TRIGGER_ID = 'unfurl-episode-trigger'
+const NAV_ID = 'unfurl-episode-nav'
 /** 总集数超过这个值才显示搜索框。 */
 const SEARCH_MIN_EPISODES = 50
 
 export function clearEpisodeMenu(root: ShadowRoot): void {
 	root.querySelector(`#${TRIGGER_ID}`)?.remove()
 	root.querySelector(`#${MENU_ID}`)?.remove()
+	root.querySelector(`#${NAV_ID}`)?.remove()
+}
+
+/** 上/下一集按钮：和皮肤按钮同尺寸，图标用 neutral 的 chevron。 */
+function createNavButton(
+	kind: 'prev' | 'next',
+	label: string,
+): HTMLButtonElement {
+	const button = document.createElement('button')
+	button.type = 'button'
+	button.className = `media-button unfurl-episode-nav-button unfurl-episode-${kind}`
+	button.setAttribute('aria-label', label)
+	button.title = label
+	button.innerHTML =
+		'<media-icon family="neutral" name="chevron" class="media-button-icon unfurl-episode-nav-icon"></media-icon>'
+	return button
 }
 
 /**
@@ -95,6 +112,32 @@ export function mountEpisodeMenu(
 	controlsEnd.prepend(menu)
 	controlsEnd.prepend(trigger)
 
+	// 上/下一集挂在播放按钮右边；没有播放按钮就放到控制条开头。
+	const nav = document.createElement('div')
+	nav.id = NAV_ID
+	nav.className = 'unfurl-episode-nav'
+	const prevButton = createNavButton('prev', '上一集')
+	const nextButton = createNavButton('next', '下一集')
+	nav.append(prevButton, nextButton)
+
+	const controlsStart = root.querySelector<HTMLElement>('.video-controls-start')
+	if (!controlsStart) {
+		console.warn('找不到播放控制条，上/下一集按钮未挂载')
+	} else {
+		const playButton = controlsStart.querySelector(
+			'.video-controls-play-button',
+		)
+		if (playButton) playButton.after(nav)
+		else controlsStart.prepend(nav)
+	}
+
+	prevButton.addEventListener('click', () => {
+		if (currentIndex > 0) onSelect(currentIndex - 1)
+	})
+	nextButton.addEventListener('click', () => {
+		if (currentIndex < episodes.length - 1) onSelect(currentIndex + 1)
+	})
+
 	// 固定池子复用节点：过滤时只改文字和 hidden，不增删 item。
 	// v10 在 item 重新注册时会重新高亮并抢走输入框焦点，复用节点才稳。
 	const pool: EpisodeItemSlot[] = []
@@ -158,7 +201,6 @@ export function mountEpisodeMenu(
 				slot.element.removeAttribute('aria-current')
 			}
 		}
-		list.scrollTop = 0
 
 		if (!searchEnabled) {
 			hint.textContent = ''
@@ -179,6 +221,8 @@ export function mountEpisodeMenu(
 		if (renderTimer !== null) window.clearTimeout(renderTimer)
 		renderTimer = window.setTimeout(() => {
 			renderTimer = null
+			// 过滤结果从顶部看起；滚动容器是 v10 的菜单内容。
+			content.scrollTop = 0
 			render()
 		}, 80)
 	}
@@ -240,22 +284,23 @@ export function mountEpisodeMenu(
 
 		search.value = ''
 		render()
-		// 等 v10 完成打开和初始高亮后，把当前集滚进可视区。
+		// 等 v10 完成打开和初始高亮后，把当前集滚进可视区。滚动容器是
+		// v10 的菜单内容（列表本身 overflow: visible），不是 list。
 		// 不主动聚焦搜索框，需要搜索时用户自己点。
 		window.requestAnimationFrame(() => {
 			window.requestAnimationFrame(() => {
 				if (!menu.open) return
 
 				const current = list.querySelector<HTMLElement>('[aria-current="true"]')
-				if (current) {
-					const listRect = list.getBoundingClientRect()
-					const currentRect = current.getBoundingClientRect()
-					const offset = currentRect.top - listRect.top + list.scrollTop
-					list.scrollTop = Math.max(
-						0,
-						offset - (list.clientHeight - currentRect.height) / 2,
-					)
-				}
+				if (!current) return
+
+				const contentRect = content.getBoundingClientRect()
+				const currentRect = current.getBoundingClientRect()
+				const offset = currentRect.top - contentRect.top + content.scrollTop
+				content.scrollTop = Math.max(
+					0,
+					offset - (content.clientHeight - currentRect.height) / 2,
+				)
 			})
 		})
 	})
@@ -275,6 +320,9 @@ export function mountEpisodeMenu(
 				element.removeAttribute('aria-current')
 			}
 		}
+
+		prevButton.disabled = index <= 0
+		nextButton.disabled = index >= episodes.length - 1
 	}
 
 	render()
