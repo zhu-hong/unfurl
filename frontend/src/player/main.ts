@@ -45,8 +45,6 @@ interface VideoPlayerElement extends HTMLElement {
 	store: PlayerStore | null
 }
 
-const app = mustQuery<HTMLElement>('#app')
-
 let sourceRequest = 0
 let currentSourceURL = ''
 // 标题由「来源名 · 当前集名」拼出来，两边都可能暂时为空。
@@ -160,11 +158,14 @@ async function main() {
 	root.querySelector('media-error-dialog')?.remove()
 	void mountNativeFullscreenButton(root)
 
+	// 加载期间让控制条保持可用，流卡住时还能切播放源或选集。
+	revealPlayerControls(root)
+	video.addEventListener('loadstart', () => revealPlayerControls(root))
+
 	video.addEventListener('loadedmetadata', () => {
 		clearMediaSwitchWindow()
 		releasePlayerControls()
 		hideNotice()
-		app.removeAttribute('data-loading')
 	})
 
 	// 自动播放被拦或用户暂停后，无画面检测自己停了；真正播起来再恢复。
@@ -210,7 +211,6 @@ async function main() {
 		// 错误已经落地：换源窗口结束，后续事件可以正常写续播点。
 		clearMediaSwitchWindow()
 		console.error('播放器错误', error)
-		app.removeAttribute('data-loading')
 		revealPlayerControls(root)
 		const { message, detail } = describePlaybackError(
 			error,
@@ -268,7 +268,6 @@ async function main() {
 			clearEpisodeMenu(root)
 			currentSourceURL = nextURL
 			applySourceTitle(nextURL, request)
-			app.setAttribute('data-loading', '')
 			showNotice('正在加载…')
 
 			const pageURL = new URL(location.href)

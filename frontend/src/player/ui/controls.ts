@@ -3,7 +3,7 @@ import { injectShadowStyle } from '../shared/shadow-style'
 let controlsGuard: MutationObserver | null = null
 let controlsHost: HTMLElement | null = null
 
-/** 加载失败时把控制条露出来，让用户能打开选集换一集。 */
+/** 加载或出错时把控制条露出来，让用户能继续切播放源或换一集。 */
 export function revealPlayerControls(root: ShadowRoot): void {
 	const controls = root.querySelector<HTMLElement>('media-controls')
 	if (!controls) return
@@ -24,6 +24,8 @@ export function revealPlayerControls(root: ShadowRoot): void {
 	if (host instanceof HTMLElement) {
 		controlsHost = host
 		host.style.setProperty('--media-controls-before-start', 'visible')
+		// 加载/错误态下中间的播放按钮没有意义，还会和提示转圈叠在一起。
+		host.setAttribute('data-loading', '')
 	}
 }
 
@@ -32,6 +34,7 @@ export function releasePlayerControls(): void {
 	controlsGuard?.disconnect()
 	controlsGuard = null
 	controlsHost?.style.removeProperty('--media-controls-before-start')
+	controlsHost?.removeAttribute('data-loading')
 	controlsHost = null
 }
 
@@ -44,6 +47,8 @@ export function hideExtraControls(root: ShadowRoot): void {
 			'media-pip-button, media-cast-button, media-captions-button { display: none !important; }',
 			// 设置菜单里的字幕入口也去掉，避免留下一个空的字幕页。
 			'media-menu-item:has(media-text[token="menu.captions"]) { display: none !important; }',
+			// 加载/错误态由 revealPlayerControls 打上标记，收起中间的播放按钮。
+			':host([data-loading]) .video-controls-center { display: none !important; }',
 		].join('\n'),
 	)
 }

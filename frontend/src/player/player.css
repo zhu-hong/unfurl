@@ -4,11 +4,6 @@
 	background: #000;
 }
 
-/* 元数据就绪前隐藏播放器，但保留它的布局尺寸。 */
-#app[data-loading] video-player {
-	visibility: hidden;
-}
-
 /* 播放器铺满整个视口。皮肤内部是 grid，这里只给宿主定宽高和外观变量。 */
 video-neutral-skin {
 	width: 100%;
