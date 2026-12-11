@@ -32,15 +32,13 @@ export function ProfileSection() {
 
 	return (
 		<div className="space-y-6">
-			<SettingsGroup title="头像">
-				<UserAvatar
-					id={id}
-					name={name}
-					size={56}
-					className="rounded-xl"
-					decorative
-				/>
-			</SettingsGroup>
+			<UserAvatar
+				id={id}
+				name={name}
+				size={56}
+				className="rounded-xl"
+				decorative
+			/>
 
 			<SettingsGroup title="昵称">
 				{confirming ? (
