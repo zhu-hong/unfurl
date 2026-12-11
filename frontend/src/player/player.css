@@ -15,17 +15,9 @@ video-neutral-skin {
 	--media-focus-ring-color: transparent;
 }
 
+/* 加载态的定位和转圈写在 player.html 的 head 里，首屏不能等这份样式表；
+   这里只管文字、错误和按钮。 */
 #notice {
-	position: fixed;
-	inset: 0;
-	z-index: 60;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	gap: 14px;
-	margin: 0;
-	padding: 24px;
 	color: #d4d4d4;
 	font:
 		500 14px / 1.6 ui-sans-serif,
@@ -34,7 +26,6 @@ video-neutral-skin {
 		"Segoe UI",
 		sans-serif;
 	text-align: center;
-	pointer-events: none;
 	text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
 
@@ -105,42 +96,6 @@ video-neutral-skin {
 	display: none;
 }
 
-.notice-spinner {
-	display: block;
-	width: 28px;
-	height: 28px;
-	color: #fff;
-}
-
-.notice-spinner svg {
-	display: block;
-	width: 100%;
-	height: 100%;
-}
-
-/* 八角星由 8 段短线按 steps 依次淡出，和 v10 皮肤里的 spinner 同一个画法。 */
-.notice-spinner-segment {
-	animation: notice-spinner-fade 1s steps(8, end) infinite;
-	animation-delay: var(--notice-spinner-delay, 0s);
-}
-
 #notice[data-state="error"] .notice-spinner {
 	display: none;
-}
-
-@keyframes notice-spinner-fade {
-	from {
-		opacity: 1;
-	}
-
-	to {
-		opacity: 0;
-	}
-}
-
-/* 关掉动画时保留 HTML 里各段自带的不透明度，仍能看到一个静态的八角星。 */
-@media (prefers-reduced-motion: reduce) {
-	.notice-spinner-segment {
-		animation: none;
-	}
 }
