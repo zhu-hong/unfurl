@@ -6,6 +6,8 @@ import { clearEpisodeMenu, mountEpisodeMenu } from './episode-menu'
 import { type Episode, resolveSource } from './playlist'
 import { injectShadowStyle } from './shadow-style'
 import { mountSourceMenu } from './source-menu'
+import { loadSubscriptions } from './subscriptions'
+import { composeTitle, describeSourceURL } from './title'
 import './title-bar'
 import './player.css'
 
@@ -144,6 +146,10 @@ interface SavedEpisode {
 let playbackRequest = 0
 let sourceRequest = 0
 let currentSourceURL = ''
+// 标题由「来源名 · 当前集名」拼出来，两边都可能暂时为空。
+let sourceLabel = ''
+let currentItemName = ''
+let pageTitle = ''
 let activeTarget: PlaybackTarget | null = null
 // 换源期间旧媒体残留的 pause/ended 不写入新条目。
 let mediaSwitchUntil = 0
@@ -318,6 +324,55 @@ function stopNoVideoWatch() {
 		window.clearInterval(noVideoTimer)
 		noVideoTimer = null
 	}
+}
+
+/** 页面标题和 Wails 原生窗口标题一起更新。 */
+function setPageTitle(title: string) {
+	if (title === pageTitle) return
+	pageTitle = title
+	document.title = title
+	if (!hasWails) return
+
+	void loadWailsRuntime()
+		.then(({ Window }) => Window.SetTitle(title))
+		.catch((error: unknown) => console.error('设置播放器窗口标题失败', error))
+}
+
+function updatePageTitle() {
+	setPageTitle(composeTitle(sourceLabel, currentItemName))
+}
+
+/** 订阅名是异步拿的，回来后只更新仍然在播的那个源。 */
+async function resolveSourceLabel(id: string, request: number) {
+	try {
+		const subscriptions = await loadSubscriptions()
+		if (request !== sourceRequest) return
+
+		const match = subscriptions.find((subscription) => subscription.id === id)
+		if (!match) return
+		sourceLabel = match.name
+		updatePageTitle()
+	} catch (error) {
+		// 拿不到订阅名就只显示集名，不影响播放。
+		console.warn('读取订阅名称失败', error)
+	}
+}
+
+/** 换源时先切标题，订阅名回来后再补前缀。 */
+function applySourceTitle(nextURL: string, request: number) {
+	let url: URL
+	try {
+		url = new URL(nextURL, location.href)
+	} catch (error) {
+		console.warn('播放地址无法解析，标题保持原样', nextURL, error)
+		return
+	}
+
+	const { label, subscriptionID } = describeSourceURL(url)
+	sourceLabel = label
+	currentItemName = ''
+	updatePageTitle()
+	if (subscriptionID) void resolveSourceLabel(subscriptionID, request)
 }
 
 /** 声音在走但视频轨一直没解出来时给可读提示，避免只有声音的黑屏。 */
@@ -629,6 +684,9 @@ function setupEpisodes(
 		const episode = episodes[index]
 		if (!episode) return
 
+		currentItemName = episode.name
+		updatePageTitle()
+
 		// 先记下正在播的上一集和时间，再切到新的一集。
 		savePosition(true)
 		writeSavedEpisode(playlistURL, episode.url, at)
@@ -773,6 +831,7 @@ async function main() {
 			if (!initial) savePosition(true)
 			clearEpisodeMenu(root)
 			currentSourceURL = nextURL
+			applySourceTitle(nextURL, request)
 			app.setAttribute('data-loading', '')
 			showNotice('正在加载…')
 

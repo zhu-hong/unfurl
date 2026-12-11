@@ -1,17 +1,11 @@
 import { API_BASE } from '../config/app'
 import { IPTV_PLAYLIST_URL } from '../config/iptv'
-import { fetchJSON } from '../lib/http-core'
 import { injectShadowStyle } from './shadow-style'
 import sourceMenuStyles from './source-menu.css?inline'
+import { loadSubscriptions as fetchSubscriptionList } from './subscriptions'
 
 interface MediaMenuElement extends HTMLElement {
 	open: boolean
-}
-
-interface Subscription {
-	id: string
-	name: string
-	episodeCount?: number
 }
 
 interface SourceItem {
@@ -31,35 +25,9 @@ const MENU_ID = 'unfurl-source-menu'
 const IPTV_NAME = 'IPTV'
 /** 超过这个订阅数才显示过滤框；固定 IPTV 不算订阅。 */
 const FILTER_MIN_SUBSCRIPTIONS = 20
-const LIST_TIMEOUT_MS = 10_000
 
 function subscriptionURL(id: string): string {
 	return `${API_BASE}/api/bf/subscriptions/${encodeURIComponent(id)}/playlist.m3u?inline=1`
-}
-
-async function fetchSubscriptions(): Promise<SourceItem[]> {
-	const data = await fetchJSON<Subscription[]>(
-		`${API_BASE}/api/bf/subscriptions`,
-		{ headers: { Accept: 'application/json' } },
-		{
-			timeoutMs: LIST_TIMEOUT_MS,
-			messages: {
-				timeout: '订阅列表加载超时',
-				network: '订阅列表请求失败',
-				status: (status) => `订阅列表请求失败（HTTP ${status}）`,
-			},
-		},
-	)
-	if (!Array.isArray(data)) {
-		throw new Error('订阅列表返回的不是数组')
-	}
-
-	return data.map((subscription) => ({
-		key: `sub:${subscription.id}`,
-		name: subscription.name,
-		url: subscriptionURL(subscription.id),
-		episodeCount: subscription.episodeCount,
-	}))
 }
 
 /**
@@ -151,7 +119,7 @@ export function mountSourceMenu(
 	manualInput.id = 'unfurl-source-url'
 	manualInput.name = 'source-url'
 	manualInput.className = 'unfurl-source-input'
-	manualInput.placeholder = '粘贴播放地址'
+	manualInput.placeholder = '播放地址'
 	manualInput.setAttribute('aria-label', '播放地址')
 	manualInput.autocomplete = 'off'
 	manualInput.spellcheck = false
@@ -299,7 +267,12 @@ export function mountSourceMenu(
 		filter.hidden = true
 		setStatus('正在加载订阅…')
 		try {
-			subscriptions = await fetchSubscriptions()
+			subscriptions = (await fetchSubscriptionList()).map((subscription) => ({
+				key: `sub:${subscription.id}`,
+				name: subscription.name,
+				url: subscriptionURL(subscription.id),
+				episodeCount: subscription.episodeCount,
+			}))
 			subscriptionsLoaded = true
 			setStatus('')
 			buildSubscriptionRows()
