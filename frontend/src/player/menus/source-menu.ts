@@ -1,10 +1,7 @@
 import { API_BASE } from '../../config/app'
 import { IPTV_PLAYLIST_URL } from '../../config/iptv'
 import { subscriptionIDFromPlaylistURL } from '../data/subscription-url'
-import {
-	loadSubscriptions as loadSubscriptionList,
-	refreshSubscriptions as refreshSubscriptionList,
-} from '../data/subscriptions'
+import { loadSubscriptions as loadSubscriptionList } from '../data/subscriptions'
 import { injectShadowStyle } from '../shared/shadow-style'
 import sourceMenuStyles from './source-menu.css?inline'
 
@@ -338,19 +335,14 @@ export function mountSourceMenu(
 	}
 
 	async function syncSubscriptions(): Promise<void> {
-		if (subscriptionsLoading) return
+		// 订阅列表整次播放只拉一次；失败后允许重试，成功后就只用内存里的。
+		if (subscriptionsLoading || subscriptionsLoaded) return
 		subscriptionsLoading = true
-		const firstLoad = !subscriptionsLoaded
-		if (firstLoad) {
-			filter.hidden = true
-			setStatus('正在加载订阅…')
-		}
+		filter.hidden = true
+		setStatus('正在加载订阅…')
 
 		try {
-			// 第一次用缓存（标题可能已经拉过），之后每次打开都重新拉一遍。
-			const list = firstLoad
-				? await loadSubscriptionList()
-				: await refreshSubscriptionList()
+			const list = await loadSubscriptionList()
 			applySubscriptions(
 				list.map((subscription) => ({
 					key: `sub:${subscription.id}`,
@@ -364,9 +356,7 @@ export function mountSourceMenu(
 		} catch (cause) {
 			console.error('加载订阅列表失败', cause)
 			const message = cause instanceof Error ? cause.message : '未知错误'
-			setStatusError(
-				subscriptionsLoaded ? `订阅列表刷新失败：${message}` : message,
-			)
+			setStatusError(message)
 		} finally {
 			subscriptionsLoading = false
 		}

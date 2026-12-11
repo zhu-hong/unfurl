@@ -50,7 +50,7 @@
 
 .unfurl-source-content {
 	display: flex;
-	height: min(calc(var(--media-spacing, 4px) * 96), 60vh);
+	height: min(calc(var(--media-spacing, 4px) * 120), 70vh);
 	flex-direction: column;
 	min-height: 0;
 }

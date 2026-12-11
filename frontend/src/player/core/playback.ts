@@ -78,11 +78,6 @@ export function clearMediaSwitchWindow(): void {
 	mediaSwitchUntil = 0
 }
 
-/** 是否还在换 source 后、元数据到达前的时间窗里。 */
-export function isMediaSwitching(): boolean {
-	return Date.now() < mediaSwitchUntil
-}
-
 /** 直播不记播放位置；HLS 的 streamType 优先，duration 兜底。 */
 function isLiveStream(): boolean {
 	return (

@@ -6,7 +6,6 @@ import { describePlaybackError, type PlaybackError } from './core/errors'
 import {
 	clearMediaSwitchWindow,
 	getPlaybackTarget,
-	isMediaSwitching,
 	playEpisode,
 	resumeNoVideoWatch,
 	savePosition,
@@ -23,7 +22,13 @@ import {
 	releasePlayerControls,
 	revealPlayerControls,
 } from './ui/controls'
-import { hideNotice, isNoticeError, showError, showLoading } from './ui/notice'
+import {
+	hideNotice,
+	isNoticeError,
+	isPlaylistError,
+	showError,
+	showLoading,
+} from './ui/notice'
 import { composeTitle, describeSourceURL } from './ui/title'
 import {
 	fitWindowToVideo,
@@ -47,6 +52,7 @@ interface VideoPlayerElement extends HTMLElement {
 }
 
 let sourceRequest = 0
+let sourceAbort: AbortController | null = null
 let currentSourceURL = ''
 // 标题由「来源名 · 当前集名」拼出来，两边都可能暂时为空。
 let sourceLabel = ''
@@ -75,7 +81,10 @@ function showLoadingSoon(): void {
 	if (loadingTimer !== null) return
 	loadingTimer = window.setTimeout(() => {
 		loadingTimer = null
-		if (!isNoticeError()) showLoading()
+		if (isNoticeError()) return
+		// 暂停着但数据已经够播，说明不是加载慢，提示该交给按钮而不是继续转。
+		if (video.paused && video.readyState >= 3) return
+		showLoading()
 	}, LOADING_DELAY_MS)
 }
 
@@ -188,7 +197,16 @@ async function main() {
 
 	// 加载期间让控制条保持可用，流卡住时还能切播放源或选集。
 	revealPlayerControls(root)
-	video.addEventListener('loadstart', () => revealPlayerControls(root))
+	video.addEventListener('loadstart', () => {
+		revealPlayerControls(root)
+		// 换集/换源不一定经过 showLoading，新资源开始加载就起延迟定时器兜底。
+		showLoadingSoon()
+	})
+
+	// v10 的快捷键挂在 media-container 上，窗口第一次拿到键盘焦点时容器还没焦点，
+	// 先替用户把焦点放上去，按键才会进热键处理。
+	const stage = root.querySelector<HTMLElement>('media-container')
+	stage?.focus({ preventScroll: true })
 
 	video.addEventListener('loadedmetadata', clearMediaSwitchWindow)
 
@@ -198,17 +216,36 @@ async function main() {
 		showLoadingSoon()
 	})
 	video.addEventListener('playing', () => {
-		// 真正播起来了，任何提示都该收起：包括上一集留下的错误。
+		// 真正播起来了，加载提示和播放器错误都该收；播放列表错误留着。
 		clearLoadingTimer()
-		hideNotice()
+		if (!isPlaylistError()) hideNotice()
 		releasePlayerControls()
 	})
-	video.addEventListener('pause', () => {
-		// 换 source 时媒体会补发 pause，别把新集的加载提示关掉。
-		if (isMediaSwitching()) return
+	video.addEventListener('pause', finishLoading)
+	video.addEventListener('ended', finishLoading)
+
+	// 暂停时跳到没缓冲的位置不触发 waiting，按同样的延迟补一次提示，
+	// seek 完成或数据够了就收。
+	let pausedSeek = false
+	video.addEventListener('seeking', () => {
+		if (!video.paused) return
+		pausedSeek = true
+		showLoadingSoon()
+	})
+	video.addEventListener('seeked', () => {
+		if (!pausedSeek) return
+		pausedSeek = false
 		finishLoading()
 	})
-	video.addEventListener('ended', finishLoading)
+
+	// 自动播放被策略拦住又不报错时，媒体能播却一直停着，别让提示一直转。
+	const dropLoadingIfPaused = () => {
+		if (isNoticeError() || !video.paused || video.error) return
+		finishLoading()
+		releasePlayerControls()
+	}
+	video.addEventListener('canplay', dropLoadingIfPaused)
+	video.addEventListener('canplaythrough', dropLoadingIfPaused)
 
 	// 自动播放被拦或用户暂停后，无画面检测自己停了；真正播起来再恢复。
 	video.addEventListener('play', resumeNoVideoWatch)
@@ -244,7 +281,7 @@ async function main() {
 			shownError = null
 			// v10 清掉错误状态时，只在提示还处于错误态时收起；
 			// 播放列表错误不归它管，不能被这里误关。
-			if (isNoticeError()) hideNotice()
+			if (isNoticeError() && !isPlaylistError()) hideNotice()
 			return
 		}
 		if (error === shownError) return
@@ -301,10 +338,22 @@ async function main() {
 	const loadSource = async (nextURL: string, initial = false) => {
 		const request = ++sourceRequest
 		sourceSwitching = true
+		// 新的切换取消上一份还没回来的播放列表请求。
+		sourceAbort?.abort()
+		const abort = new AbortController()
+		sourceAbort = abort
 		try {
-			const { playlistURL, episodes } = await resolveSource(nextURL)
+			let resolved: Awaited<ReturnType<typeof resolveSource>>
+			try {
+				resolved = await resolveSource(nextURL, abort.signal)
+			} catch (error) {
+				// 被新的切换取消的旧请求不提示，等新的那次结果。
+				if (request !== sourceRequest) return
+				throw error
+			}
 			// 解析期间又换了源，丢掉过期结果。
 			if (request !== sourceRequest) return
+			const { playlistURL, episodes } = resolved
 
 			if (!initial) savePosition(true)
 			clearEpisodeMenu(root)
@@ -327,7 +376,10 @@ async function main() {
 				startTime: saved?.url === playlistURL ? saved.time : 0,
 			})
 		} finally {
-			if (request === sourceRequest) sourceSwitching = false
+			if (request === sourceRequest) {
+				sourceSwitching = false
+				sourceAbort = null
+			}
 		}
 	}
 
@@ -358,8 +410,13 @@ async function main() {
 				.filter(Boolean)
 				.join('\n'),
 			() => window.location.reload(),
+			'playlist',
 		)
 	}
 }
 
-void main()
+void main().catch((error: unknown) => {
+	console.error('播放器初始化失败', error)
+	const message = error instanceof Error ? error.message : '未知错误'
+	showError('播放器初始化失败', message)
+})

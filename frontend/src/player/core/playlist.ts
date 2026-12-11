@@ -120,7 +120,10 @@ async function readTextHead(
  * 把页面参数里的地址解析成可播放的 source。扩展列表先拉下来判断是选集
  * 列表还是 HLS 清单；直接媒体地址不再多拉一次。
  */
-export async function resolveSource(rawURL: string): Promise<{
+export async function resolveSource(
+	rawURL: string,
+	signal?: AbortSignal,
+): Promise<{
 	playlistURL: string
 	episodes?: Episode[]
 }> {
@@ -141,15 +144,21 @@ export async function resolveSource(rawURL: string): Promise<{
 
 	const controller = new AbortController()
 	const timer = window.setTimeout(() => controller.abort(), PLAYLIST_TIMEOUT_MS)
+	// 换源时上一份请求已经没有意义，和超时共用一个 controller。
+	const abortFromCaller = () => controller.abort()
+	if (signal?.aborted) controller.abort()
+	else signal?.addEventListener('abort', abortFromCaller, { once: true })
 
 	try {
 		let response: Response
 		try {
 			response = await fetch(url, { signal: controller.signal })
 		} catch (error) {
-			const message = controller.signal.aborted
-				? '播放列表请求超时，请检查网络'
-				: '播放列表请求失败，请检查网络或地址'
+			const message = signal?.aborted
+				? '播放列表请求已取消'
+				: controller.signal.aborted
+					? '播放列表请求超时，请检查网络'
+					: '播放列表请求失败，请检查网络或地址'
 			throw new Error(message, { cause: error })
 		}
 
@@ -161,9 +170,11 @@ export async function resolveSource(rawURL: string): Promise<{
 		try {
 			head = await readTextHead(response, SNIFF_LIMIT_BYTES)
 		} catch (error) {
-			const message = controller.signal.aborted
-				? '播放列表读取超时，请检查网络'
-				: '播放列表读取失败'
+			const message = signal?.aborted
+				? '播放列表请求已取消'
+				: controller.signal.aborted
+					? '播放列表读取超时，请检查网络'
+					: '播放列表读取失败'
 			throw new Error(message, { cause: error })
 		}
 		const { text, cut } = head
@@ -185,5 +196,6 @@ export async function resolveSource(rawURL: string): Promise<{
 		return { playlistURL: url.toString(), episodes }
 	} finally {
 		window.clearTimeout(timer)
+		signal?.removeEventListener('abort', abortFromCaller)
 	}
 }

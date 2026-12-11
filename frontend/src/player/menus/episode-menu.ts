@@ -18,17 +18,18 @@ interface EpisodeItemSlot {
 
 const MENU_ID = 'unfurl-episode-menu'
 const TRIGGER_ID = 'unfurl-episode-trigger'
-const NAV_ID = 'unfurl-episode-nav'
 /** 总集数超过这个值才显示搜索框。 */
 const SEARCH_MIN_EPISODES = 50
 
 export function clearEpisodeMenu(root: ShadowRoot): void {
 	root.querySelector(`#${TRIGGER_ID}`)?.remove()
 	root.querySelector(`#${MENU_ID}`)?.remove()
-	root.querySelector(`#${NAV_ID}`)?.remove()
+	for (const button of root.querySelectorAll('.unfurl-episode-nav-button')) {
+		button.remove()
+	}
 }
 
-/** 上/下一集按钮：和皮肤按钮同尺寸，图标用 neutral 的 chevron。 */
+/** 上/下一集按钮：跳过一条的图标（三角加竖条），和快退/快进的双箭头区分开。 */
 function createNavButton(
 	kind: 'prev' | 'next',
 	label: string,
@@ -39,7 +40,9 @@ function createNavButton(
 	button.setAttribute('aria-label', label)
 	button.title = label
 	button.innerHTML =
-		'<media-icon family="neutral" name="chevron" class="media-button-icon unfurl-episode-nav-icon"></media-icon>'
+		kind === 'prev'
+			? '<svg viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M13.5 4.5 6.5 9l7 4.5V4.5Z" fill="currentColor" stroke="none"/><path d="M4.5 4.5v9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
+			: '<svg viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M4.5 4.5 11.5 9l-7 4.5V4.5Z" fill="currentColor" stroke="none"/><path d="M13.5 4.5v9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
 	return button
 }
 
@@ -112,13 +115,9 @@ export function mountEpisodeMenu(
 	controlsEnd.prepend(menu)
 	controlsEnd.prepend(trigger)
 
-	// 上/下一集挂在播放按钮右边；没有播放按钮就放到控制条开头。
-	const nav = document.createElement('div')
-	nav.id = NAV_ID
-	nav.className = 'unfurl-episode-nav'
+	// 上一集放播放键左边，下一集放右边；没有播放键就都放到控制条开头。
 	const prevButton = createNavButton('prev', '上一集')
 	const nextButton = createNavButton('next', '下一集')
-	nav.append(prevButton, nextButton)
 
 	const controlsStart = root.querySelector<HTMLElement>('.video-controls-start')
 	if (!controlsStart) {
@@ -127,15 +126,28 @@ export function mountEpisodeMenu(
 		const playButton = controlsStart.querySelector(
 			'.video-controls-play-button',
 		)
-		if (playButton) playButton.after(nav)
-		else controlsStart.prepend(nav)
+		if (playButton) {
+			playButton.before(prevButton)
+			playButton.after(nextButton)
+		} else {
+			controlsStart.prepend(prevButton, nextButton)
+		}
 	}
 
+	// 点完导航按钮后把焦点还给播放器：按钮到片头/片尾会隐藏，
+	// 焦点留在隐藏按钮上会掉回 body，快捷键就断了。
+	const focusStage = () => {
+		root.querySelector<HTMLElement>('media-container')?.focus({
+			preventScroll: true,
+		})
+	}
 	prevButton.addEventListener('click', () => {
 		if (currentIndex > 0) onSelect(currentIndex - 1)
+		focusStage()
 	})
 	nextButton.addEventListener('click', () => {
 		if (currentIndex < episodes.length - 1) onSelect(currentIndex + 1)
+		focusStage()
 	})
 
 	// 固定池子复用节点：过滤时只改文字和 hidden，不增删 item。
@@ -321,8 +333,8 @@ export function mountEpisodeMenu(
 			}
 		}
 
-		prevButton.disabled = index <= 0
-		nextButton.disabled = index >= episodes.length - 1
+		prevButton.hidden = index <= 0
+		nextButton.hidden = index >= episodes.length - 1
 	}
 
 	render()

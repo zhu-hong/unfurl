@@ -2,7 +2,6 @@
 .unfurl-episode-trigger {
 	display: flex;
 	align-items: center;
-	max-width: min(calc(var(--media-spacing, 4px) * 48), 30vw);
 	height: var(--media-control-size, 36px);
 	padding-inline: calc(var(--media-spacing, 4px) * 1.5);
 	color: var(--media-foreground, #fff);
@@ -21,6 +20,10 @@
 	text-shadow: 0 1px 0 var(--media-shadow-current-color, transparent);
 }
 
+.unfurl-episode-trigger {
+	max-width: min(calc(var(--media-spacing, 4px) * 48), 30vw);
+}
+
 .unfurl-episode-trigger:hover,
 .unfurl-episode-trigger[aria-expanded="true"] {
 	background-color: var(--media-button-highlight, rgba(255, 255, 255, 0.15));
@@ -28,6 +31,17 @@
 
 .unfurl-episode-trigger:focus-visible {
 	outline-color: var(--media-ring, #fff);
+}
+
+/* 上一集/下一集：播放键两侧各一个，到片头/片尾时直接隐藏。 */
+.unfurl-episode-nav-button svg {
+	display: block;
+	width: var(--media-icon-size, calc(var(--media-spacing, 4px) * 4.5));
+	height: var(--media-icon-size, calc(var(--media-spacing, 4px) * 4.5));
+}
+
+.unfurl-episode-nav-button[hidden] {
+	display: none;
 }
 
 .unfurl-episode-label {
@@ -124,21 +138,4 @@
 
 .unfurl-episode-item[aria-current="true"] .unfurl-episode-check {
 	opacity: 1;
-}
-
-/* 上/下一集按钮：挂在播放按钮右边，尺寸和图标继承皮肤按钮。 */
-.unfurl-episode-nav {
-	display: flex;
-	align-items: center;
-	gap: 1px;
-}
-
-.unfurl-episode-nav-button:disabled {
-	cursor: default;
-	opacity: 0.35;
-	pointer-events: none;
-}
-
-.unfurl-episode-prev .unfurl-episode-nav-icon {
-	transform: rotate(180deg);
 }
