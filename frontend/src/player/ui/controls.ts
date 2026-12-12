@@ -54,6 +54,8 @@ export function hideExtraControls(root: ShadowRoot): void {
 		'data-hide-controls',
 		[
 			'media-pip-button, media-cast-button, media-captions-button { display: none !important; }',
+			// 控制条不显示音量入口，音量仍可用快捷键调整。
+			'media-mute-button, media-volume-slider, .media-volume-popover { display: none !important; }',
 			// 设置菜单里的字幕入口也去掉，避免留下一个空的字幕页。
 			'media-menu-item:has(media-text[token="menu.captions"]) { display: none !important; }',
 			// 加载/错误态由 revealPlayerControls 打上标记，收起中间的播放按钮。
