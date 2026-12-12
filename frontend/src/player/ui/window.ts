@@ -1,4 +1,3 @@
-import { createDoubleTapGesture } from '@videojs/core/dom'
 import { injectShadowStyle } from '../shared/shadow-style'
 
 type WailsRuntime = typeof import('@wailsio/runtime')
@@ -77,7 +76,8 @@ function hasOpenMenu(root: ShadowRoot): boolean {
  * 会被一起藏掉，所以移除它的按钮、f 热键和双击手势：
  * - Wails 窗口用原生 Window.ToggleFullscreen()；
  * - 普通浏览器全屏 #app，提示层也在全屏范围内；
- * - 中间双击借 v10 的手势协调器注册，单击和左右双击仍由皮肤自己处理。
+ * - 中间区域的单击/双击自己判定（v10 的双击窗口只有 200ms，慢一点
+ *   就会退化成两次单击），左右两侧仍然交给皮肤的单击/双击手势。
  */
 export async function mountFullscreenButton(root: ShadowRoot): Promise<void> {
 	const trailing = root.querySelector<HTMLElement>('.video-controls-trailing')
@@ -222,8 +222,147 @@ export async function mountFullscreenButton(root: ShadowRoot): Promise<void> {
 
 	if (!stage) return
 
-	// 皮肤自带的中间双击（HTML 全屏）已经移除。这里补一个 center 区域的
-	// 双击绑定，既保留三等分（左右 seek 只在外侧），也把中间双击交给统一
-	// 的全屏开关；单击仍然走皮肤的 tap 手势，不会被拦。
-	createDoubleTapGesture(stage, () => runToggle(), { region: 'center' })
+	const player = document.querySelector<TappablePlayer>('video-player')
+	const store = player?.store ?? null
+
+	// 中间区域的单击沿用皮肤原来的语义：鼠标切换播放/暂停，触屏切换控制条。
+	const singleTap = (pointerType: string) => {
+		if (pointerType === 'touch') {
+			store?.state.toggleControls?.()
+			return
+		}
+		if (pointerType !== 'mouse') return
+
+		const state = store?.state
+		if (state?.play && state.pause) {
+			if (state.paused && !state.autoplaying) void state.play()
+			else state.pause()
+			return
+		}
+
+		const media = document.querySelector<TappableMedia>('hlsjs-video')
+		if (!media) return
+		if (media.paused) {
+			void media
+				.play()
+				.catch((error: unknown) => console.error('播放失败', error))
+		} else media.pause()
+	}
+
+	let down: { at: number; x: number; y: number } | null = null
+	let lastTap: {
+		at: number
+		x: number
+		y: number
+		pointerType: string
+	} | null = null
+	let tapTimer: number | null = null
+
+	const clearTapTimer = () => {
+		if (tapTimer === null) return
+		window.clearTimeout(tapTimer)
+		tapTimer = null
+	}
+
+	const host = root.host as HTMLElement
+
+	host.addEventListener(
+		'pointerdown',
+		(event: PointerEvent) => {
+			if (!event.isPrimary) return
+			if (event.pointerType === 'mouse' && event.button !== 0) return
+			down = { at: event.timeStamp, x: event.clientX, y: event.clientY }
+		},
+		{ capture: true },
+	)
+
+	host.addEventListener(
+		'pointercancel',
+		() => {
+			down = null
+			lastTap = null
+			clearTapTimer()
+		},
+		{ capture: true },
+	)
+
+	host.addEventListener(
+		'pointerup',
+		(event: PointerEvent) => {
+			const start = down
+			down = null
+			if (!start || !event.isPrimary) return
+			if (event.pointerType === 'mouse' && event.button !== 0) return
+			if (event.timeStamp - start.at > 500) return
+			if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+				return
+			}
+
+			const target = event.composedPath()[0]
+			if (
+				target instanceof Element &&
+				target.closest(
+					'button, input, textarea, select, media-controls, media-menu',
+				)
+			)
+				return
+			if (hasOpenMenu(root)) return
+
+			const rect = stage.getBoundingClientRect()
+			if (!rect.width) return
+			const x = event.clientX - rect.left
+			// 只认中间三分之一，左右两侧留给 v10 的双击快进/快退。
+			if (x < rect.width / 3 || x > (rect.width * 2) / 3) return
+
+			// 中间区域由这里独占，避免 v10 的点击/双击手势再处理一遍。
+			event.stopPropagation()
+
+			const now = event.timeStamp
+			if (
+				lastTap &&
+				now - lastTap.at <= 400 &&
+				Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= 32
+			) {
+				clearTapTimer()
+				lastTap = null
+				event.preventDefault()
+				runToggle()
+				return
+			}
+
+			clearTapTimer()
+			lastTap = {
+				at: now,
+				x: event.clientX,
+				y: event.clientY,
+				pointerType: event.pointerType,
+			}
+			tapTimer = window.setTimeout(() => {
+				tapTimer = null
+				const tap = lastTap
+				lastTap = null
+				if (!tap) return
+				singleTap(tap.pointerType)
+			}, 400)
+		},
+		{ capture: true },
+	)
+}
+
+interface TappableStoreState {
+	paused?: boolean
+	autoplaying?: boolean
+	play?: () => Promise<void> | void
+	pause?: () => void
+	toggleControls?: () => void
+}
+
+interface TappablePlayer extends HTMLElement {
+	store?: { state: TappableStoreState } | null
+}
+
+interface TappableMedia extends HTMLElement {
+	paused: boolean
+	play: () => Promise<void>
+	pause: () => void
 }
