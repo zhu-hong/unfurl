@@ -2,6 +2,7 @@ import { API_BASE } from '../../config/app'
 import { IPTV_PLAYLIST_URL } from '../../config/iptv'
 import { loadSubscriptions as loadSubscriptionList } from '../data/subscriptions'
 import { injectShadowStyle } from '../shared/shadow-style'
+import { describeSourceURL } from '../ui/title'
 import sourceMenuStyles from './source-menu.css?inline'
 
 interface MediaMenuElement extends HTMLElement {
@@ -17,22 +18,39 @@ interface SourceItem {
 
 export interface SourceMenuOptions {
 	getCurrentURL: () => string
+	/** 和页面标题同源的来源名；拿不到时回退到 URL 解析。 */
+	getCurrentLabel?: () => string
 	onSelect: (url: string) => Promise<void>
 }
 
-const TRIGGER_ID = 'unfurl-source-trigger'
-const MENU_ID = 'unfurl-source-menu'
+export type SourceMenuMode = 'controls' | 'settings'
+
+export interface SourceMenuHandle {
+	setMode(mode: SourceMenuMode): void
+}
+
+const CONTROLS_TRIGGER_ID = 'unfurl-source-trigger'
+const CONTROLS_MENU_ID = 'unfurl-source-menu'
+const SETTINGS_ITEM_ID = 'unfurl-source-settings-item'
+const SETTINGS_SUBMENU_ID = 'unfurl-source-submenu'
 const IPTV_NAME = 'IPTV'
 /** 超过这个订阅数才显示过滤框；固定 IPTV 不算订阅。 */
 const FILTER_MIN_SUBSCRIPTIONS = 50
+
+const PLAYLIST_ICON = `
+	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		<path d="M4 6h12M4 11h8M4 16h5" />
+		<path d="m15 12 4 3-4 3v-6Z" fill="currentColor" stroke="none" />
+	</svg>
+`
 
 function subscriptionURL(id: string): string {
 	return `${API_BASE}/api/bf/subscriptions/${encodeURIComponent(id)}/playlist.m3u?inline=1`
 }
 
 /**
- * 在 Neutral 的控制条右侧挂一个播放列表菜单。订阅列表整次播放只拉一次；
- * IPTV 是固定项，手动地址走同一套切换流程。
+ * 播放列表菜单。没有分集时挂在控制条右侧；有分集时收进设置菜单，
+ * 作为「播放列表」二级菜单，控制栏只留选集入口。
  *
  * 列表项用普通 button 而不是 media-menu-item：v10 的菜单项被激活后会
  * 立即关闭，而切换地址要先异步解析播放列表，失败时还得把错误留在菜单里。
@@ -40,41 +58,23 @@ function subscriptionURL(id: string): string {
 export function mountSourceMenu(
 	root: ShadowRoot,
 	options: SourceMenuOptions,
-): void {
+): SourceMenuHandle {
 	const controlsEnd = root.querySelector<HTMLElement>('.video-controls-end')
 	if (!controlsEnd) {
 		console.warn('找不到播放器控制条，播放列表菜单未挂载')
-		return
+		return { setMode: () => {} }
 	}
+	const controlsBar = controlsEnd
 
-	root.querySelector(`#${TRIGGER_ID}`)?.remove()
-	root.querySelector(`#${MENU_ID}`)?.remove()
+	for (const id of [
+		CONTROLS_TRIGGER_ID,
+		CONTROLS_MENU_ID,
+		SETTINGS_ITEM_ID,
+		SETTINGS_SUBMENU_ID,
+	]) {
+		root.querySelector(`#${CSS.escape(id)}`)?.remove()
+	}
 	injectShadowStyle(root, 'data-source-menu', sourceMenuStyles)
-
-	const trigger = document.createElement('button')
-	trigger.type = 'button'
-	trigger.id = TRIGGER_ID
-	trigger.className = 'media-button unfurl-source-trigger'
-	trigger.setAttribute('commandfor', MENU_ID)
-	trigger.setAttribute('aria-haspopup', 'menu')
-	trigger.setAttribute('aria-label', '切换播放列表')
-	trigger.title = '切换播放列表'
-	trigger.innerHTML = `
-		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-			<path d="M4 6h12M4 11h8M4 16h5" />
-			<path d="m15 12 4 3-4 3v-6Z" fill="currentColor" stroke="none" />
-		</svg>
-	`
-
-	const menu = document.createElement('media-menu') as MediaMenuElement
-	menu.id = MENU_ID
-	menu.className =
-		'media-popup media-popup-surface media-menu-popup media-menu-resizable-popup unfurl-source-menu'
-	menu.setAttribute('side', 'top')
-	menu.setAttribute('align', 'end')
-
-	const content = document.createElement('media-menu-content')
-	content.className = 'media-menu-content unfurl-source-content'
 
 	const filter = document.createElement('input')
 	filter.type = 'search'
@@ -128,10 +128,6 @@ export function mountSourceMenu(
 	const body = document.createElement('div')
 	body.className = 'unfurl-source-body'
 	body.append(filter, status, list, form, error)
-	content.append(body)
-	menu.append(content)
-	controlsEnd.prepend(menu)
-	controlsEnd.prepend(trigger)
 
 	const rows = new Map<string, HTMLButtonElement>()
 	const items = new Map<string, SourceItem>()
@@ -139,6 +135,17 @@ export function mountSourceMenu(
 	let subscriptionsLoaded = false
 	let subscriptionsLoading = false
 	let switching = false
+
+	let mode: SourceMenuMode = 'controls'
+	let controls: { trigger: HTMLButtonElement; menu: MediaMenuElement } | null =
+		null
+	let settings: {
+		popup: MediaMenuElement
+		item: HTMLElement
+		submenu: HTMLElement
+		hint: HTMLElement
+		onOpen: (event: Event) => void
+	} | null = null
 
 	function setStatus(message: string): void {
 		statusText.textContent = message
@@ -168,6 +175,20 @@ export function mountSourceMenu(
 		manualInput.disabled = value
 		loadButton.disabled = value
 		loadButton.textContent = value ? '加载中…' : '加载'
+	}
+
+	function isOpen(): boolean {
+		if (mode === 'controls') return controls?.menu.open ?? false
+		if (!settings) return false
+		return settings.popup.open && !settings.submenu.hidden
+	}
+
+	function closeMenu(): void {
+		if (mode === 'controls') {
+			if (controls) controls.menu.open = false
+			return
+		}
+		if (settings) settings.popup.open = false
 	}
 
 	function createRow(item: SourceItem): HTMLButtonElement {
@@ -211,12 +232,36 @@ export function mountSourceMenu(
 	})
 	list.append(iptvRow)
 
+	function currentSourceName(): string {
+		const label = options.getCurrentLabel?.().trim()
+		if (label) return label
+
+		const currentURL = options.getCurrentURL()
+		if (!currentURL) return ''
+		try {
+			const { label: parsedLabel, subscriptionID } = describeSourceURL(
+				new URL(currentURL, location.href),
+			)
+			if (subscriptionID) {
+				const item = items.get(`sub:${subscriptionID}`)
+				return item?.name ?? parsedLabel
+			}
+			return parsedLabel
+		} catch (cause) {
+			console.warn('播放源地址无法解析，标题回退到原地址', currentURL, cause)
+			return currentURL
+		}
+	}
+
 	function refreshCurrent(): void {
 		const currentURL = options.getCurrentURL()
 		for (const [key, row] of rows) {
-			const current = items.get(key)?.url === currentURL
-			row.setAttribute('aria-current', String(current))
+			row.setAttribute(
+				'aria-current',
+				String(items.get(key)?.url === currentURL),
+			)
 		}
+		if (settings) settings.hint.textContent = currentSourceName()
 	}
 
 	function visibleRows(): HTMLButtonElement[] {
@@ -276,7 +321,7 @@ export function mountSourceMenu(
 		}
 
 		// 重建前记下焦点是否在列表里，避免把正在输入的过滤框顶走。
-		const restoreFocus = menu.open && list.contains(root.activeElement)
+		const restoreFocus = isOpen() && list.contains(root.activeElement)
 
 		for (const [key, row] of rows) {
 			if (key === 'iptv') continue
@@ -290,7 +335,7 @@ export function mountSourceMenu(
 		refreshCurrent()
 
 		// 重建会丢焦点；焦点原本在列表里就放回当前项，别打断正在输入的过滤框。
-		if (menu.open && restoreFocus) {
+		if (isOpen() && restoreFocus) {
 			const current = list.querySelector<HTMLButtonElement>(
 				'.unfurl-source-item[aria-current="true"]',
 			)
@@ -352,7 +397,7 @@ export function mountSourceMenu(
 
 		const nextURL = parsed.toString()
 		if (nextURL === options.getCurrentURL()) {
-			menu.open = false
+			closeMenu()
 			clearError()
 			return
 		}
@@ -360,10 +405,13 @@ export function mountSourceMenu(
 		switching = true
 		clearError()
 		setBusy(true)
+		// 切换后可能从设置子菜单回到控制条，先记住当前挂在哪个弹层上，
+		// 成功后再关它；closeMenu() 到那时可能已经指向新模式的菜单。
+		const menuToClose = mode === 'controls' ? controls?.menu : settings?.popup
 		setStatus(`正在加载${name ? `「${name}」` : ''}…`)
 		try {
 			await options.onSelect(nextURL)
-			menu.open = false
+			if (menuToClose) menuToClose.open = false
 			manualInput.value = ''
 			setStatus('')
 			refreshCurrent()
@@ -380,45 +428,15 @@ export function mountSourceMenu(
 		}
 	}
 
-	trigger.addEventListener('click', () => {
-		refreshCurrent()
-		void syncSubscriptions()
-	})
-
-	// 列表里是普通按钮，v10 的方向键导航只认 media-menu-item，这里自己处理。
-	menu.addEventListener(
-		'keydown',
-		(event) => {
-			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-			const target = event.target as HTMLElement | null
-			if (target?.closest('input, textarea, select')) return
-
-			const candidates = visibleRows()
-			if (candidates.length === 0) return
-
-			event.preventDefault()
-			event.stopPropagation()
-			const index = candidates.findIndex((row) => row === root.activeElement)
-			const step = event.key === 'ArrowDown' ? 1 : -1
-			const next =
-				index < 0
-					? candidates[step > 0 ? 0 : candidates.length - 1]
-					: candidates[
-							Math.min(candidates.length - 1, Math.max(0, index + step))
-						]
-			next?.focus()
-		},
-		true,
-	)
-
-	// 打开时把焦点放到当前项：方向键能直接用，订阅多了也能一眼看到在哪。
-	menu.addEventListener('open-change', (event) => {
-		const { open } = (event as CustomEvent<{ open: boolean }>).detail
-		if (!open) return
-
-		window.requestAnimationFrame(() => {
-			window.requestAnimationFrame(() => {
-				if (!menu.open) return
+	/**
+	 * 打开后把焦点放到当前项。控制条菜单由 open-change 触发；设置子菜单
+	 * 由入口项点击触发，子菜单的 hidden 要等 v10 完成切换，所以重试几帧。
+	 */
+	function focusCurrent(): void {
+		let attempts = 0
+		const attempt = () => {
+			attempts += 1
+			if (isOpen()) {
 				const current = list.querySelector<HTMLButtonElement>(
 					'.unfurl-source-item[aria-current="true"]',
 				)
@@ -426,9 +444,216 @@ export function mountSourceMenu(
 				if (!target) return
 				target.focus({ preventScroll: true })
 				centerInList(target)
-			})
+				return
+			}
+			if (attempts < 12) window.requestAnimationFrame(attempt)
+		}
+		window.requestAnimationFrame(attempt)
+	}
+
+	// 列表里是普通按钮，v10 的方向键导航只认 media-menu-item，这里自己处理。
+	function onArrowKeydown(event: KeyboardEvent): void {
+		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+		const target = event.target as HTMLElement | null
+		if (target?.closest('input, textarea, select')) return
+
+		const candidates = visibleRows()
+		if (candidates.length === 0) return
+
+		event.preventDefault()
+		event.stopPropagation()
+		const index = candidates.findIndex((row) => row === root.activeElement)
+		const step = event.key === 'ArrowDown' ? 1 : -1
+		const next =
+			index < 0
+				? candidates[step > 0 ? 0 : candidates.length - 1]
+				: candidates[Math.min(candidates.length - 1, Math.max(0, index + step))]
+		next?.focus()
+	}
+
+	let keydownTarget: HTMLElement | null = null
+
+	function attachKeydown(target: HTMLElement): void {
+		detachKeydown()
+		target.addEventListener('keydown', onArrowKeydown, true)
+		keydownTarget = target
+	}
+
+	function detachKeydown(): void {
+		if (!keydownTarget) return
+		keydownTarget.removeEventListener('keydown', onArrowKeydown, true)
+		keydownTarget = null
+	}
+
+	/**
+	 * 设置弹层原本按普通设置菜单的窄宽度定位，加到播放列表宽度后会从
+	 * 右边溢出视口。这里量出溢出量，用负 margin 把整个弹层拉回来。
+	 */
+	function alignSubmenu(): void {
+		let attempts = 0
+		const attempt = () => {
+			attempts += 1
+			if (!settings || settings.submenu.hidden) {
+				if (attempts < 12) window.requestAnimationFrame(attempt)
+				return
+			}
+			const popup = settings.popup
+			popup.style.removeProperty('--unfurl-source-shift')
+			const rect = popup.getBoundingClientRect()
+			const overflow = window.innerWidth - 8 - rect.right
+			if (overflow < 0) {
+				popup.style.setProperty('--unfurl-source-shift', `${overflow}px`)
+			}
+		}
+		window.requestAnimationFrame(attempt)
+	}
+
+	function mountControls(): void {
+		const trigger = document.createElement('button')
+		trigger.type = 'button'
+		trigger.id = CONTROLS_TRIGGER_ID
+		trigger.className = 'media-button unfurl-source-trigger'
+		trigger.setAttribute('commandfor', CONTROLS_MENU_ID)
+		trigger.setAttribute('aria-haspopup', 'menu')
+		trigger.setAttribute('aria-label', '切换播放列表')
+		trigger.title = '切换播放列表'
+		trigger.innerHTML = PLAYLIST_ICON
+
+		const menu = document.createElement('media-menu') as MediaMenuElement
+		menu.id = CONTROLS_MENU_ID
+		menu.className =
+			'media-popup media-popup-surface media-menu-popup media-menu-resizable-popup unfurl-source-menu'
+		menu.setAttribute('side', 'top')
+		menu.setAttribute('align', 'end')
+
+		const content = document.createElement('media-menu-content')
+		content.className = 'media-menu-content unfurl-source-content'
+		content.append(body)
+		menu.append(content)
+		controlsBar.prepend(menu)
+		controlsBar.prepend(trigger)
+
+		controls = { trigger, menu }
+
+		trigger.addEventListener('click', () => {
+			refreshCurrent()
+			void syncSubscriptions()
 		})
-	})
+		menu.addEventListener('open-change', (event) => {
+			const { open } = (event as CustomEvent<{ open: boolean }>).detail
+			if (open) focusCurrent()
+		})
+		attachKeydown(menu)
+	}
+
+	function mountSettings(): void {
+		const settingsButton = root.querySelector<HTMLElement>(
+			'.video-controls-settings-button',
+		)
+		const popupId = settingsButton?.getAttribute('commandfor')
+		const popup = popupId
+			? root.querySelector<MediaMenuElement>(`#${CSS.escape(popupId)}`)
+			: null
+		const settingsContent = popup?.querySelector<HTMLElement>(
+			':scope > media-menu-content',
+		)
+		if (!popup || !settingsContent) {
+			console.warn('找不到播放器设置菜单，播放列表留在控制条')
+			mode = 'controls'
+			mountControls()
+			return
+		}
+
+		const submenu = document.createElement('media-menu-content')
+		submenu.id = SETTINGS_SUBMENU_ID
+		submenu.className = 'media-menu-content unfurl-source-submenu'
+
+		const back = document.createElement('media-menu-item')
+		back.className = 'media-menu-back-item'
+		back.innerHTML = `
+			<media-icon family="neutral" name="chevron" class="media-menu-back-chevron"></media-icon>
+			<span>播放列表</span>
+		`
+
+		submenu.append(back, body)
+		popup.append(submenu)
+
+		const item = document.createElement('media-menu-item')
+		item.id = SETTINGS_ITEM_ID
+		item.className = 'media-menu-trigger-item unfurl-source-settings-item'
+		item.setAttribute('commandfor', SETTINGS_SUBMENU_ID)
+
+		const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+		icon.setAttribute('viewBox', '0 0 24 24')
+		icon.setAttribute('fill', 'none')
+		icon.setAttribute('stroke', 'currentColor')
+		icon.setAttribute('stroke-width', '1.8')
+		icon.setAttribute('stroke-linecap', 'round')
+		icon.setAttribute('stroke-linejoin', 'round')
+		icon.setAttribute('aria-hidden', 'true')
+		icon.classList.add('media-menu-trigger-item-icon')
+		icon.innerHTML = '<path d="M4 6h16M4 12h10M4 18h15" />'
+
+		const label = document.createElement('span')
+		label.className = 'unfurl-source-settings-label'
+		label.textContent = '播放列表'
+
+		const hint = document.createElement('span')
+		hint.className = 'media-menu-hint'
+		const hintLabel = document.createElement('span')
+		hintLabel.className = 'media-menu-hint-label'
+		const chevron = document.createElement('media-icon')
+		chevron.setAttribute('family', 'neutral')
+		chevron.setAttribute('name', 'chevron')
+		chevron.className = 'media-menu-forward-chevron'
+		hint.append(hintLabel, chevron)
+
+		item.append(icon, label, hint)
+		settingsContent.prepend(item)
+
+		// 设置菜单每次打开都刷新 hint：来源名可能在上次挂载后才异步解析完。
+		const onOpen = (event: Event) => {
+			const { open } = (event as CustomEvent<{ open: boolean }>).detail
+			if (open) refreshCurrent()
+		}
+		popup.addEventListener('open-change', onOpen)
+		settings = { popup, item, submenu, hint: hintLabel, onOpen }
+
+		item.addEventListener('click', () => {
+			refreshCurrent()
+			void syncSubscriptions()
+			alignSubmenu()
+			focusCurrent()
+		})
+		attachKeydown(submenu)
+	}
+
+	function teardown(): void {
+		detachKeydown()
+		if (controls) {
+			controls.trigger.remove()
+			controls.menu.remove()
+			controls = null
+		}
+		if (settings) {
+			settings.popup.removeEventListener('open-change', settings.onOpen)
+			settings.item.remove()
+			settings.submenu.remove()
+			settings = null
+		}
+	}
+
+	function setMode(next: SourceMenuMode): void {
+		if (next === mode && (next === 'controls' ? controls : settings)) return
+		// 换源成功后模式会切走，先把开着的那层菜单收起来，避免直接拆 DOM。
+		if (controls) controls.menu.open = false
+		if (settings) settings.popup.open = false
+		teardown()
+		mode = next
+		if (next === 'settings') mountSettings()
+		else mountControls()
+		refreshCurrent()
+	}
 
 	filter.addEventListener('input', renderList)
 	statusRetry.addEventListener('click', () => {
@@ -446,5 +671,8 @@ export function mountSourceMenu(
 		void selectSource(manualInput.value)
 	})
 
+	mountControls()
 	refreshCurrent()
+
+	return { setMode }
 }

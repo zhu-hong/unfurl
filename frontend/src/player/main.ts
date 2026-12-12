@@ -15,7 +15,7 @@ import { type Episode, resolveSource } from './core/playlist'
 import { readSavedEpisode, writeSavedEpisode } from './core/resume'
 import { loadSubscriptions } from './data/subscriptions'
 import { clearEpisodeMenu, mountEpisodeMenu } from './menus/episode-menu'
-import { mountSourceMenu } from './menus/source-menu'
+import { mountSourceMenu, type SourceMenuHandle } from './menus/source-menu'
 import { mustQuery } from './shared/dom'
 import {
 	hideExtraControls,
@@ -142,6 +142,7 @@ function setupEpisodes(
 	root: ShadowRoot,
 	episodes: Episode[],
 	playlistURL: string,
+	sourceMenu: SourceMenuHandle,
 ) {
 	const saved = readSavedEpisode(playlistURL)
 	let currentIndex = saved
@@ -175,6 +176,8 @@ function setupEpisodes(
 		})
 	}
 
+	// 有分集时播放列表收进设置菜单，控制栏留选集入口；没有分集就留在控制栏。
+	sourceMenu.setMode(episodes.length > 1 ? 'settings' : 'controls')
 	playIndex(currentIndex, startTime)
 }
 
@@ -368,10 +371,11 @@ async function main() {
 			history.replaceState(null, '', pageURL.toString())
 
 			if (episodes) {
-				setupEpisodes(root, episodes, playlistURL)
+				setupEpisodes(root, episodes, playlistURL, sourceMenu)
 				return
 			}
 
+			sourceMenu.setMode('controls')
 			const saved = readSavedEpisode(playlistURL)
 			playEpisode(playlistURL, {
 				playlistURL,
@@ -385,8 +389,9 @@ async function main() {
 		}
 	}
 
-	mountSourceMenu(root, {
+	const sourceMenu = mountSourceMenu(root, {
 		getCurrentURL: () => currentSourceURL,
+		getCurrentLabel: () => sourceLabel,
 		onSelect: (nextURL) => loadSource(nextURL),
 	})
 

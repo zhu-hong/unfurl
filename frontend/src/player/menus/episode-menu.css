@@ -1,15 +1,13 @@
 /* 选集按钮和菜单都在 Neutral 皮肤的 shadow root 内，使用皮肤的 CSS 变量。 */
 .unfurl-episode-trigger {
 	display: flex;
+	flex: none;
 	align-items: center;
+	justify-content: center;
+	width: var(--media-control-size, 36px);
 	height: var(--media-control-size, 36px);
-	padding-inline: calc(var(--media-spacing, 4px) * 1.5);
+	padding: 0;
 	color: var(--media-foreground, #fff);
-	font: inherit;
-	font-size: calc(var(--media-spacing, 4px) * 3.25);
-	font-weight: 500;
-	line-height: 1;
-	white-space: nowrap;
 	background: transparent;
 	border: 0;
 	border-radius: var(--media-control-radius, 6px);
@@ -17,11 +15,12 @@
 	outline-offset: -2px;
 	cursor: pointer;
 	appearance: none;
-	text-shadow: 0 1px 0 var(--media-shadow-current-color, transparent);
 }
 
-.unfurl-episode-trigger {
-	max-width: min(calc(var(--media-spacing, 4px) * 48), 30vw);
+.unfurl-episode-trigger svg {
+	display: block;
+	width: calc(var(--media-spacing, 4px) * 5);
+	height: calc(var(--media-spacing, 4px) * 5);
 }
 
 .unfurl-episode-trigger:hover,
@@ -42,13 +41,6 @@
 
 .unfurl-episode-nav-button[hidden] {
 	display: none;
-}
-
-.unfurl-episode-label {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .unfurl-episode-menu {

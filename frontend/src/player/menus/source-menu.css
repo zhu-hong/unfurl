@@ -302,3 +302,57 @@
 .unfurl-source-error[hidden] {
 	display: none;
 }
+
+/* 设置里的「播放列表」入口。图标用内联 svg，尺寸和颜色沿用 v10 的
+ * .media-menu-trigger-item-icon；右侧 hint 显示当前来源。 */
+.unfurl-source-settings-item .unfurl-source-settings-icon {
+	display: block;
+}
+
+.unfurl-source-settings-label {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* 设置里的订阅源二级菜单：内容撑满弹层，列表自己滚动，底部保留手输地址。 */
+.unfurl-source-submenu {
+	box-sizing: border-box;
+	display: flex !important;
+	height: 100% !important;
+	flex-direction: column;
+	padding: var(--media-spacing, 4px) !important;
+	overflow: hidden !important;
+}
+
+.unfurl-source-submenu .unfurl-source-body {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+/* 打开订阅源子菜单时，v10 默认只给设置菜单 56×spacing 的尺寸；这里加宽
+ * 到和独立播放列表菜单一致，并把高度放到 75×spacing。返回上一级后 :has
+ * 不再命中，设置菜单恢复原尺寸。 */
+media-menu:has(> .unfurl-source-submenu:not([hidden])) {
+	/* 播放列表子菜单比普通设置菜单宽，宽度变化不做动画，否则测量溢出时会
+	 * 拿到中间值，弹层最终还是会跑出视口。 */
+	transition-property: opacity, filter, transform, scale !important;
+	margin-left: var(--unfurl-source-shift, 0px) !important;
+	--media-menu-width: min(
+		calc(var(--media-spacing, 4px) * 88),
+		calc(100vw - 2rem)
+	) !important;
+	width: min(
+		calc(var(--media-spacing, 4px) * 88),
+		calc(100vw - 2rem)
+	) !important;
+	height: min(
+		calc(var(--media-spacing, 4px) * 75),
+		var(--media-menu-available-height, 90vh)
+	) !important;
+	max-height: min(
+		calc(var(--media-spacing, 4px) * 75),
+		var(--media-menu-available-height, 90vh)
+	) !important;
+}

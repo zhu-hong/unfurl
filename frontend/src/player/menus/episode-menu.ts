@@ -75,10 +75,14 @@ export function mountEpisodeMenu(
 	trigger.className = 'unfurl-episode-trigger'
 	trigger.setAttribute('commandfor', MENU_ID)
 	trigger.setAttribute('aria-haspopup', 'menu')
-
-	const triggerLabel = document.createElement('span')
-	triggerLabel.className = 'unfurl-episode-label'
-	trigger.append(triggerLabel)
+	trigger.setAttribute('aria-label', '选集')
+	trigger.title = '选集'
+	trigger.innerHTML = `
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+			<path d="M4 6h12M4 11h8M4 16h5" />
+			<path d="m15 12 4 3-4 3v-6Z" fill="currentColor" stroke="none" />
+		</svg>
+	`
 
 	const menu = document.createElement('media-menu') as MediaMenuElement
 	menu.id = MENU_ID
@@ -302,8 +306,8 @@ export function mountEpisodeMenu(
 		const episode = episodes[index]
 		if (!episode) return
 		currentIndex = index
-		triggerLabel.textContent = episode.name
-		trigger.title = episode.name
+		trigger.title = `选集：${episode.name}`
+		trigger.setAttribute('aria-label', `选集，当前 ${episode.name}`)
 
 		for (const { element } of pool) {
 			if (element.hidden) continue
