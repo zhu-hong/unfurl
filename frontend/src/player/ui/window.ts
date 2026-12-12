@@ -223,57 +223,76 @@ export async function mountFullscreenButton(root: ShadowRoot): Promise<void> {
 
 	// 用 pointer 事件识别双击：移动端 Safari 不保证触发 dblclick，
 	// 而且双击缩放会先把第二次点击吃掉，容器上已设 touch-action: manipulation。
+	// 监听挂在宿主上用捕获阶段：中间区域的双击要抢在 v10 的手势协调器之前
+	// 拦住，否则同一对点击会被它当成快进/快退（它的 left/right 区域是整半屏）。
+	const host = root.host as HTMLElement
 	let down: { at: number; x: number; y: number } | null = null
 	let lastTap: { at: number; x: number; y: number } | null = null
 
-	stage.addEventListener('pointerdown', (event) => {
-		if (!event.isPrimary) return
-		if (event.pointerType === 'mouse' && event.button !== 0) return
-		down = { at: event.timeStamp, x: event.clientX, y: event.clientY }
-	})
+	host.addEventListener(
+		'pointerdown',
+		(event: PointerEvent) => {
+			if (!event.isPrimary) return
+			if (event.pointerType === 'mouse' && event.button !== 0) return
+			down = { at: event.timeStamp, x: event.clientX, y: event.clientY }
+		},
+		{ capture: true },
+	)
 
-	stage.addEventListener('pointercancel', () => {
-		down = null
-		lastTap = null
-	})
-
-	stage.addEventListener('pointerup', (event) => {
-		const start = down
-		down = null
-		if (!start || !event.isPrimary) return
-		if (event.pointerType === 'mouse' && event.button !== 0) return
-		if (event.timeStamp - start.at > 500) return
-		if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
-			return
-		}
-
-		const target = event.target as Element | null
-		if (
-			target?.closest(
-				'button, input, textarea, select, media-controls, media-menu',
-			)
-		)
-			return
-		if (hasOpenMenu(root)) return
-
-		const rect = stage.getBoundingClientRect()
-		if (!rect.width) return
-		const x = event.clientX - rect.left
-		// 只认中间三分之一，左右两侧留给 v10 的双击快进/快退。
-		if (x < rect.width / 3 || x > (rect.width * 2) / 3) return
-
-		const now = event.timeStamp
-		if (
-			lastTap &&
-			now - lastTap.at <= 350 &&
-			Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= 32
-		) {
+	host.addEventListener(
+		'pointercancel',
+		() => {
+			down = null
 			lastTap = null
-			event.preventDefault()
-			runToggle()
-			return
-		}
+		},
+		{ capture: true },
+	)
 
-		lastTap = { at: now, x: event.clientX, y: event.clientY }
-	})
+	host.addEventListener(
+		'pointerup',
+		(event: PointerEvent) => {
+			const start = down
+			down = null
+			if (!start || !event.isPrimary) return
+			if (event.pointerType === 'mouse' && event.button !== 0) return
+			if (event.timeStamp - start.at > 500) return
+			if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+				return
+			}
+
+			const target = event.composedPath()[0]
+			if (
+				target instanceof Element &&
+				target.closest(
+					'button, input, textarea, select, media-controls, media-menu',
+				)
+			)
+				return
+			if (hasOpenMenu(root)) return
+
+			const rect = stage.getBoundingClientRect()
+			if (!rect.width) return
+			const x = event.clientX - rect.left
+			// 只认中间三分之一，左右两侧留给 v10 的双击快进/快退。
+			if (x < rect.width / 3 || x > (rect.width * 2) / 3) return
+
+			// 中间区域由这里独占：不再把指针事件放给 v10，避免双击同时触发快进/快退。
+			event.stopPropagation()
+
+			const now = event.timeStamp
+			if (
+				lastTap &&
+				now - lastTap.at <= 350 &&
+				Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= 32
+			) {
+				lastTap = null
+				event.preventDefault()
+				runToggle()
+				return
+			}
+
+			lastTap = { at: now, x: event.clientX, y: event.clientY }
+		},
+		{ capture: true },
+	)
 }
