@@ -320,7 +320,7 @@ export async function mountFullscreenButton(root: ShadowRoot): Promise<void> {
 			const now = event.timeStamp
 			if (
 				lastTap &&
-				now - lastTap.at <= 400 &&
+				now - lastTap.at <= 250 &&
 				Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= 32
 			) {
 				clearTapTimer()
@@ -343,7 +343,7 @@ export async function mountFullscreenButton(root: ShadowRoot): Promise<void> {
 				lastTap = null
 				if (!tap) return
 				singleTap(tap.pointerType)
-			}, 400)
+			}, 250)
 		},
 		{ capture: true },
 	)
