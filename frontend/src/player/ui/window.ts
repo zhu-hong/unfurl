@@ -1,3 +1,4 @@
+import { createDoubleTapGesture } from '@videojs/core/dom'
 import { injectShadowStyle } from '../shared/shadow-style'
 
 type WailsRuntime = typeof import('@wailsio/runtime')
@@ -76,7 +77,7 @@ function hasOpenMenu(root: ShadowRoot): boolean {
  * 会被一起藏掉，所以移除它的按钮、f 热键和双击手势：
  * - Wails 窗口用原生 Window.ToggleFullscreen()；
  * - 普通浏览器全屏 #app，提示层也在全屏范围内；
- * - 触屏双击用 pointer 事件自己识别，dblclick 在移动端并不可靠。
+ * - 中间双击借 v10 的手势协调器注册，单击和左右双击仍由皮肤自己处理。
  */
 export async function mountFullscreenButton(root: ShadowRoot): Promise<void> {
 	const trailing = root.querySelector<HTMLElement>('.video-controls-trailing')
@@ -221,78 +222,8 @@ export async function mountFullscreenButton(root: ShadowRoot): Promise<void> {
 
 	if (!stage) return
 
-	// 用 pointer 事件识别双击：移动端 Safari 不保证触发 dblclick，
-	// 而且双击缩放会先把第二次点击吃掉，容器上已设 touch-action: manipulation。
-	// 监听挂在宿主上用捕获阶段：中间区域的双击要抢在 v10 的手势协调器之前
-	// 拦住，否则同一对点击会被它当成快进/快退（它的 left/right 区域是整半屏）。
-	const host = root.host as HTMLElement
-	let down: { at: number; x: number; y: number } | null = null
-	let lastTap: { at: number; x: number; y: number } | null = null
-
-	host.addEventListener(
-		'pointerdown',
-		(event: PointerEvent) => {
-			if (!event.isPrimary) return
-			if (event.pointerType === 'mouse' && event.button !== 0) return
-			down = { at: event.timeStamp, x: event.clientX, y: event.clientY }
-		},
-		{ capture: true },
-	)
-
-	host.addEventListener(
-		'pointercancel',
-		() => {
-			down = null
-			lastTap = null
-		},
-		{ capture: true },
-	)
-
-	host.addEventListener(
-		'pointerup',
-		(event: PointerEvent) => {
-			const start = down
-			down = null
-			if (!start || !event.isPrimary) return
-			if (event.pointerType === 'mouse' && event.button !== 0) return
-			if (event.timeStamp - start.at > 500) return
-			if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
-				return
-			}
-
-			const target = event.composedPath()[0]
-			if (
-				target instanceof Element &&
-				target.closest(
-					'button, input, textarea, select, media-controls, media-menu',
-				)
-			)
-				return
-			if (hasOpenMenu(root)) return
-
-			const rect = stage.getBoundingClientRect()
-			if (!rect.width) return
-			const x = event.clientX - rect.left
-			// 只认中间三分之一，左右两侧留给 v10 的双击快进/快退。
-			if (x < rect.width / 3 || x > (rect.width * 2) / 3) return
-
-			// 中间区域由这里独占：不再把指针事件放给 v10，避免双击同时触发快进/快退。
-			event.stopPropagation()
-
-			const now = event.timeStamp
-			if (
-				lastTap &&
-				now - lastTap.at <= 350 &&
-				Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= 32
-			) {
-				lastTap = null
-				event.preventDefault()
-				runToggle()
-				return
-			}
-
-			lastTap = { at: now, x: event.clientX, y: event.clientY }
-		},
-		{ capture: true },
-	)
+	// 皮肤自带的中间双击（HTML 全屏）已经移除。这里补一个 center 区域的
+	// 双击绑定，既保留三等分（左右 seek 只在外侧），也把中间双击交给统一
+	// 的全屏开关；单击仍然走皮肤的 tap 手势，不会被拦。
+	createDoubleTapGesture(stage, () => runToggle(), { region: 'center' })
 }
