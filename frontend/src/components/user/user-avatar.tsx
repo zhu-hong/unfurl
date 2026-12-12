@@ -85,7 +85,7 @@ export function UserAvatar({
 						<feTurbulence
 							baseFrequency="0.05"
 							numOctaves={3}
-							type="noise"
+							type="turbulence"
 							result="noise"
 						/>
 						<feDisplacementMap in="SourceGraphic" in2="noise" scale="2" />
