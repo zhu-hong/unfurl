@@ -75,7 +75,8 @@ function hasOpenMenu(root: ShadowRoot): boolean {
  * 全屏统一走这里。v10 的 HTML Fullscreen 只渲染容器，页面级的 #notice
  * 会被一起藏掉，所以移除它的按钮、f 热键和双击手势：
  * - Wails 窗口用原生 Window.ToggleFullscreen()；
- * - 普通浏览器退回 #app.requestFullscreen()，提示层在 #app 里也能显示。
+ * - 普通浏览器全屏 #app，提示层也在全屏范围内；
+ * - 触屏双击用 pointer 事件自己识别，dblclick 在移动端并不可靠。
  */
 export async function mountFullscreenButton(root: ShadowRoot): Promise<void> {
 	const trailing = root.querySelector<HTMLElement>('.video-controls-trailing')
@@ -83,6 +84,7 @@ export async function mountFullscreenButton(root: ShadowRoot): Promise<void> {
 		console.warn('找不到播放器控制条，全屏按钮未挂载')
 		return
 	}
+	const stage = root.querySelector<HTMLElement>('media-container')
 
 	for (const element of root.querySelectorAll(
 		'media-hotkey[action="toggleFullscreen"], media-gesture[action="toggleFullscreen"]',
@@ -92,7 +94,11 @@ export async function mountFullscreenButton(root: ShadowRoot): Promise<void> {
 	injectShadowStyle(
 		root,
 		'data-fullscreen-button',
-		'media-fullscreen-button { display: none !important; }',
+		[
+			'media-fullscreen-button { display: none !important; }',
+			// 关掉双击缩放，否则触屏双击会被浏览器先吃掉。
+			'media-container { touch-action: manipulation; }',
+		].join('\n'),
 	)
 
 	trailing.querySelector('.unfurl-fullscreen-button')?.remove()
@@ -147,13 +153,38 @@ export async function mountFullscreenButton(root: ShadowRoot): Promise<void> {
 		}
 	} else {
 		const page = document.getElementById('app') ?? document.body
+		const innerVideo = document
+			.querySelector('hlsjs-video')
+			?.shadowRoot?.querySelector('video') as
+			| (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
+			| null
+
 		const sync = () => applyState(document.fullscreenElement !== null)
 		sync()
 		document.addEventListener('fullscreenchange', sync)
+		// iPhone 只能进视频自己的全屏，跟踪它的进出状态。
+		innerVideo?.addEventListener('webkitbeginfullscreen', () =>
+			applyState(true),
+		)
+		innerVideo?.addEventListener('webkitendfullscreen', () => applyState(false))
 
 		toggle = async () => {
-			if (document.fullscreenElement) await document.exitFullscreen()
-			else await page.requestFullscreen()
+			if (document.fullscreenElement) {
+				await document.exitFullscreen()
+				return
+			}
+			if (
+				document.fullscreenEnabled &&
+				typeof page.requestFullscreen === 'function'
+			) {
+				await page.requestFullscreen()
+				return
+			}
+			if (innerVideo?.webkitEnterFullscreen) {
+				innerVideo.webkitEnterFullscreen()
+				return
+			}
+			throw new Error('当前浏览器不支持全屏')
 		}
 	}
 
@@ -188,23 +219,61 @@ export async function mountFullscreenButton(root: ShadowRoot): Promise<void> {
 		runToggle()
 	})
 
-	root
-		.querySelector<HTMLElement>('media-container')
-		?.addEventListener('dblclick', (event) => {
-			const target = event.target as Element | null
-			if (
-				target?.closest(
-					'button, input, textarea, select, media-controls, media-menu',
-				)
+	if (!stage) return
+
+	// 用 pointer 事件识别双击：移动端 Safari 不保证触发 dblclick，
+	// 而且双击缩放会先把第二次点击吃掉，容器上已设 touch-action: manipulation。
+	let down: { at: number; x: number; y: number } | null = null
+	let lastTap: { at: number; x: number; y: number } | null = null
+
+	stage.addEventListener('pointerdown', (event) => {
+		if (!event.isPrimary) return
+		if (event.pointerType === 'mouse' && event.button !== 0) return
+		down = { at: event.timeStamp, x: event.clientX, y: event.clientY }
+	})
+
+	stage.addEventListener('pointercancel', () => {
+		down = null
+		lastTap = null
+	})
+
+	stage.addEventListener('pointerup', (event) => {
+		const start = down
+		down = null
+		if (!start || !event.isPrimary) return
+		if (event.pointerType === 'mouse' && event.button !== 0) return
+		if (event.timeStamp - start.at > 500) return
+		if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+			return
+		}
+
+		const target = event.target as Element | null
+		if (
+			target?.closest(
+				'button, input, textarea, select, media-controls, media-menu',
 			)
-				return
+		)
+			return
+		if (hasOpenMenu(root)) return
 
-			const stage = event.currentTarget as HTMLElement
-			const rect = stage.getBoundingClientRect()
-			const x = event.clientX - rect.left
-			// 只认中间三分之一，左右两侧留给 v10 的双击快进/快退。
-			if (x < rect.width / 3 || x > (rect.width * 2) / 3) return
+		const rect = stage.getBoundingClientRect()
+		if (!rect.width) return
+		const x = event.clientX - rect.left
+		// 只认中间三分之一，左右两侧留给 v10 的双击快进/快退。
+		if (x < rect.width / 3 || x > (rect.width * 2) / 3) return
 
+		const now = event.timeStamp
+		if (
+			lastTap &&
+			now - lastTap.at <= 350 &&
+			Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= 32
+		) {
+			lastTap = null
+			event.preventDefault()
 			runToggle()
-		})
+			return
+		}
+
+		lastTap = { at: now, x: event.clientX, y: event.clientY }
+	})
 }
