@@ -38,6 +38,15 @@ export function releasePlayerControls(): void {
 	controlsHost = null
 }
 
+/** 移动端给控制条留出底部安全区，避免按钮压到 home indicator。 */
+export function padControlsForSafeArea(root: ShadowRoot): void {
+	injectShadowStyle(
+		root,
+		'data-safe-area',
+		'.video-controls-content { padding-bottom: calc(var(--media-spacing, 4px) + env(safe-area-inset-bottom, 0px)); }',
+	)
+}
+
 /** 皮肤内部是 open shadow root，注入样式去掉画中画、投屏和字幕入口。 */
 export function hideExtraControls(root: ShadowRoot): void {
 	injectShadowStyle(

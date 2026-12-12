@@ -19,6 +19,7 @@ import { mountSourceMenu } from './menus/source-menu'
 import { mustQuery } from './shared/dom'
 import {
 	hideExtraControls,
+	padControlsForSafeArea,
 	releasePlayerControls,
 	revealPlayerControls,
 } from './ui/controls'
@@ -188,6 +189,7 @@ async function main() {
 	if (!root) throw new Error('播放器皮肤未挂载')
 
 	hideExtraControls(root)
+	padControlsForSafeArea(root)
 	// v10 自带的错误对话框是模态的，会和下面的详细提示叠在一起，直接移除。
 	root.querySelector('media-error-dialog')?.remove()
 	// 皮肤自带的缓冲指示器会和页面自己的加载提示同时出现，只留页面这一套；
