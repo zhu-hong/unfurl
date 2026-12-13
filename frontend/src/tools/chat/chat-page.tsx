@@ -1,4 +1,4 @@
-import { ArrowDown } from 'lucide-react'
+import { ArrowDown, MessagesSquare } from 'lucide-react'
 import {
 	useCallback,
 	useEffect,
@@ -8,27 +8,34 @@ import {
 	useState,
 } from 'react'
 import { Button } from '@/components/ui/button'
-import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
+import {
+	Empty,
+	EmptyContent,
+	EmptyHeader,
+	EmptyMedia,
+	EmptyTitle,
+} from '@/components/ui/empty'
 import { useChatStore } from '@/lib/chat-store'
 import { useUserStore } from '@/lib/user'
 import { Composer } from './composer'
 import { MessageList } from './message-list'
-import { groupMessages } from './messages'
+import { buildTimeline } from './messages'
 
 // 离底部小于这个距离就当作“在底部”，新消息继续跟随。
 const STICK_THRESHOLD = 48
 
 export function ChatPage() {
 	const state = useChatStore((store) => store.state)
-	const messages = useChatStore((store) => store.messages)
+	const entries = useChatStore((store) => store.entries)
 	const error = useChatStore((store) => store.error)
 	const selfId = useUserStore((store) => store.id)
 
-	const groups = useMemo(() => groupMessages(messages), [messages])
+	const timeline = useMemo(() => buildTimeline(entries), [entries])
 	const viewportRef = useRef<HTMLDivElement>(null)
 	const stickRef = useRef(true)
 	const savedTopRef = useRef(0)
 	const [atBottom, setAtBottom] = useState(true)
+	const composerRef = useRef<HTMLTextAreaElement>(null)
 
 	const scrollToBottom = useCallback(() => {
 		const viewport = viewportRef.current
@@ -75,7 +82,7 @@ export function ChatPage() {
 		if (viewport) {
 			viewport.scrollTop = viewport.scrollHeight
 		}
-	}, [messages])
+	}, [entries])
 
 	// 页面在 Activity 里被藏起来再回来时尺寸会从 0 恢复，靠它把位置放回去。
 	useEffect(() => {
@@ -106,18 +113,31 @@ export function ChatPage() {
 					aria-label="消息"
 					aria-live="polite"
 				>
-					{groups.length > 0 ? (
-						<MessageList groups={groups} selfId={selfId} />
+					{timeline.length > 0 ? (
+						<MessageList items={timeline} selfId={selfId} />
 					) : state === 'open' ? (
 						<Empty className="h-full">
+							<EmptyMedia variant="icon">
+								<MessagesSquare />
+							</EmptyMedia>
 							<EmptyHeader>
 								<EmptyTitle>还没有消息</EmptyTitle>
 							</EmptyHeader>
+							<EmptyContent>
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									onClick={() => composerRef.current?.focus()}
+								>
+									说第一句
+								</Button>
+							</EmptyContent>
 						</Empty>
 					) : null}
 				</div>
 
-				{!atBottom && groups.length > 0 && (
+				{!atBottom && timeline.length > 0 && (
 					<Button
 						variant="outline"
 						size="icon-sm"
@@ -130,7 +150,12 @@ export function ChatPage() {
 				)}
 			</div>
 
-			<Composer state={state} error={error} onSent={scrollToBottom} />
+			<Composer
+				state={state}
+				error={error}
+				onSent={scrollToBottom}
+				textareaRef={composerRef}
+			/>
 		</div>
 	)
 }

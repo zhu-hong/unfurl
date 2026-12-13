@@ -12,27 +12,38 @@ import {
 	TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { UserAvatar } from '@/components/user'
-import type { MessageGroup as MessageGroupData } from './messages'
+import type { ChatTimelineItem } from './messages'
 import { formatDivider } from './messages'
 
 type MessageListProps = {
-	groups: MessageGroupData[]
+	items: ChatTimelineItem[]
 	selfId: string
 }
 
-export function MessageList({ groups, selfId }: MessageListProps) {
+export function MessageList({ items, selfId }: MessageListProps) {
 	return (
 		<div className="flex flex-col gap-4 px-8 py-4">
-			{groups.map((group) => {
-				const own = group.from.id === selfId
+			{items.map((item) => {
+				if (item.kind === 'notice') {
+					return (
+						<Marker
+							key={item.key}
+							className="justify-center text-center text-xs"
+						>
+							{item.text}
+						</Marker>
+					)
+				}
+
+				const own = item.from.id === selfId
 
 				return (
-					<MessageGroup key={group.key}>
-						{group.showTime && (
+					<MessageGroup key={item.key}>
+						{item.showTime && (
 							<Marker variant="separator">
 								<MarkerContent>
-									<time dateTime={new Date(group.startedAt).toISOString()}>
-										{formatDivider(group.startedAt)}
+									<time dateTime={new Date(item.startedAt).toISOString()}>
+										{formatDivider(item.startedAt)}
 									</time>
 								</MarkerContent>
 							</Marker>
@@ -43,13 +54,13 @@ export function MessageList({ groups, selfId }: MessageListProps) {
 									<TooltipTrigger
 										render={
 											<MessageAvatar
-												aria-label={group.from.name}
+												aria-label={item.from.name}
 												tabIndex={0}
 												className="-translate-y-1.5 rounded-md bg-transparent"
 											>
 												<UserAvatar
-													id={group.from.id}
-													name={group.from.name}
+													id={item.from.id}
+													name={item.from.name}
 													size={24}
 													className="rounded-md"
 													decorative
@@ -57,12 +68,12 @@ export function MessageList({ groups, selfId }: MessageListProps) {
 											</MessageAvatar>
 										}
 									/>
-									<TooltipContent side="top">{group.from.name}</TooltipContent>
+									<TooltipContent side="top">{item.from.name}</TooltipContent>
 								</Tooltip>
 							)}
 							<MessageContent>
 								<BubbleGroup className="w-full">
-									{group.messages.map((message) => (
+									{item.messages.map((message) => (
 										<Bubble
 											key={message.id}
 											align={own ? 'end' : 'start'}

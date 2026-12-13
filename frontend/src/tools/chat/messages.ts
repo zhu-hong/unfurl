@@ -1,11 +1,13 @@
 import type { ChatMember, ChatMessage } from '@/lib/chat'
+import type { ChatEntry } from '@/lib/chat-store'
 
 // 相邻消息的合组窗口。超过这个间隔就断开分组，并在组前补一条时间分隔。
 export const GROUP_GAP_MS = 5 * 60 * 1000
 
 export type TextMessage = Extract<ChatMessage, { kind: 'text' }>
 
-export type MessageGroup = {
+export type MessageGroupItem = {
+	kind: 'group'
 	key: string
 	from: ChatMember
 	messages: TextMessage[]
@@ -13,40 +15,53 @@ export type MessageGroup = {
 	showTime: boolean
 }
 
-// groupMessages 只看文本帧；文件帧等上传协议落地后再接。
-export function groupMessages(messages: ChatMessage[]): MessageGroup[] {
-	const groups: MessageGroup[] = []
-	let lastTs: number | null = null
+export type ChatNoticeItem = {
+	kind: 'notice'
+	key: string
+	text: string
+}
 
-	for (const message of messages) {
-		if (message.kind !== 'text') {
+export type ChatTimelineItem = MessageGroupItem | ChatNoticeItem
+
+// buildTimeline 把消息和加入/离开提示按到达顺序铺成一条时间线。
+// 提示会打断同一发送者的分组；文件帧暂不渲染。
+export function buildTimeline(entries: ChatEntry[]): ChatTimelineItem[] {
+	const items: ChatTimelineItem[] = []
+	let group: MessageGroupItem | null = null
+	let lastTextTs: number | null = null
+
+	for (const entry of entries) {
+		if (entry.kind === 'notice') {
+			group = null
+			items.push({ kind: 'notice', key: entry.id, text: entry.text })
+			continue
+		}
+		if (entry.kind !== 'text') {
 			continue
 		}
 
-		const gap = lastTs === null ? Number.POSITIVE_INFINITY : message.ts - lastTs
-		lastTs = message.ts
+		const gap =
+			lastTextTs === null ? Number.POSITIVE_INFINITY : entry.ts - lastTextTs
+		const showTime = lastTextTs === null || gap >= GROUP_GAP_MS
+		lastTextTs = entry.ts
 
-		const previous = groups.at(-1)
-		if (
-			previous &&
-			previous.from.id === message.from.id &&
-			gap < GROUP_GAP_MS
-		) {
-			previous.messages.push(message)
+		if (group && group.from.id === entry.from.id && gap < GROUP_GAP_MS) {
+			group.messages.push(entry)
 			continue
 		}
 
-		groups.push({
-			key: message.id,
-			from: message.from,
-			messages: [message],
-			startedAt: message.ts,
-			// 首组一定带时间；同一个人聊着聊着跨过窗口，也补一条。
-			showTime: groups.length === 0 || gap >= GROUP_GAP_MS,
-		})
+		group = {
+			kind: 'group',
+			key: entry.id,
+			from: entry.from,
+			messages: [entry],
+			startedAt: entry.ts,
+			showTime,
+		}
+		items.push(group)
 	}
 
-	return groups
+	return items
 }
 
 function pad(value: number): string {

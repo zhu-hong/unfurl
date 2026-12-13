@@ -1,10 +1,14 @@
 import { type ChatHandle, createChat } from './chat'
-import { appendChatMessage, applyChatSnapshot } from './chat-store'
+import {
+	appendChatMessage,
+	appendChatNotice,
+	applyChatSnapshot,
+} from './chat-store'
 import { getUser, useUserStore } from './user'
 
 let handle: ChatHandle | null = null
 
-// 消息写进 store，本次运行保留最近 200 条，不落盘。
+// 消息和系统提示写进 store，本次运行保留最近 200 条，不落盘。
 export function sendChatMessage(text: string): boolean {
 	return handle?.send(text) ?? false
 }
@@ -18,7 +22,14 @@ export function startChat(): void {
 	handle = createChat({
 		name: getUser().name,
 		onMessage: appendChatMessage,
-		onMembers: (members, notice) => applyChatSnapshot({ members, notice }),
+		onMembers: (members, notice) => {
+			applyChatSnapshot({ members })
+			// 自己的上线不播报：打开应用时保留空态，别人的加入/离开照常。
+			const selfJoin = `${getUser().name} 加入了聊天`
+			if (notice && notice !== selfJoin) {
+				appendChatNotice(notice)
+			}
+		},
 		onState: (state, error) => applyChatSnapshot({ state, error }),
 	})
 }

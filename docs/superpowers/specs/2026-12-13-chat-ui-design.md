@@ -45,7 +45,7 @@
 
 ### 消息来源与生命周期
 
-- `chat-store` 增加 `messages`，由 `chat-session` 在收到帧时追加，保留最近 200 条。
+- `chat-store` 增加 `entries`，由 `chat-session` 在收到帧时追加，保留最近 200 条；消息和系统提示共用这条时间线。
 - 生命周期是本次运行：切工具页不丢，刷新或退出就空。不落盘。
 - 原因：`$toolId` 用 `Activity` 隐藏页面，隐藏时 effect 会暂停。如果由页面自己订阅，切到别的工具时收到的消息会漏掉。
 - 服务端会把消息广播回发送者，所以不做本地乐观插入；气泡等回显，`id`、`ts` 都用服务端的。
@@ -58,6 +58,9 @@
 - 时间分隔在当天显示 `HH:mm`，跨天显示 `M月D日 HH:mm`。
 - 别人只显示 24px 头像，发送人名称放在头像 hover 的 tooltip 里，不再显示名字行；头像跟在每组最后一条气泡旁，以最后一条气泡底边为基准上移 6px（`-translate-y-1.5`，跟随密度）。
 - 自己的组不显示头像和名字，靠右对齐和主色区分。
+- `members` 帧带 `notice` 时，作为独立系统条目追加，不套气泡；用 `Marker` 默认样式居中显示 `text-xs` 小字。
+- 系统提示会打断同一发送者的气泡分组，自身不带时间分隔；文案沿用服务端的「X 加入了聊天 / X 离开了聊天」。
+- 自己的上线不播报，避免每次打开应用都多一行；别人的加入/离开照常。
 
 ### 滚动
 
@@ -90,10 +93,15 @@
 - 聊天页不显示页头（图标 + 标题）和在线行。
 - 圆点在所有页面统一放在右下角，点击后向上弹出面板，显示连接状态、其余成员和重连入口；聊天页不做位置或方向上的特殊处理。
 
+### 空态
+
+- 已连接且没有消息时，显示 `MessagesSquare` 图标、「还没有消息」和「说第一句」按钮。
+- 按钮点击后聚焦底部输入框；不写解释性文案。
+
 ## 视觉
 
 - 自己的消息用 `Bubble variant="default"`（主色），别人的用 `variant="muted"`；圆角和换行由 Bubble 自带，内边距收紧到 `px-2 py-1`。
-- 时间分隔用 `Marker variant="separator"`；空态用 `Empty`，不手写分隔线和空白块。
+- 时间分隔用 `Marker variant="separator"`；空态用 `Empty`，带图标、标题和动作，不手写空白块。
 - 时间、计数：`text-xs text-muted-foreground`；错误：`text-destructive`。
 - 整页只有自己的气泡和发送按钮用强调色，其余靠边框和静音色；不铺卡片、不加阴影。
 - 输入框是唯一带边框的容器，聚焦时才有 ring；发送按钮是独立的 `h-10` 实心方块，单行时和输入框同高，多行时贴住输入框底部。
@@ -102,14 +110,14 @@
 
 - `frontend/src/tools/registry.ts`：登记 `chat` / `同频` / `近场` / `MessagesSquare` / `fill` / `hideHeader`。
 - `frontend/src/tools/chat/index.ts`：默认导出页面。
-- `frontend/src/tools/chat/chat-page.tsx`：页面结构、store 读取、滚动状态。
-- `frontend/src/tools/chat/message-list.tsx`：分组、气泡、时间分隔。
+- `frontend/src/tools/chat/chat-page.tsx`：页面结构、时间线、store 读取、滚动和空态。
+- `frontend/src/tools/chat/message-list.tsx`：分组、气泡、时间分隔、系统提示。
 - `frontend/src/tools/chat/composer.tsx`：输入、发送、状态行、字数。
-- `frontend/src/tools/chat/messages.ts`：分组、时间、字数的纯函数；`messages.test.ts` 是单测。
-- `frontend/src/lib/chat-buffer.ts`：消息截断；`chat-buffer.test.ts` 是单测。
+- `frontend/src/tools/chat/messages.ts`：时间线、分组、时间、字数的纯函数；`messages.test.ts` 是单测。
+- `frontend/src/lib/chat-buffer.ts`：消息和系统提示截断；`chat-buffer.test.ts` 是单测。
 - `frontend/src/routes/tools/$toolId.tsx`：`fill` 布局和隐藏页头的分支。
-- `frontend/src/lib/chat-store.ts`：`messages` 和 `appendMessage`。
-- `frontend/src/lib/chat-session.ts`：把消息写入 store，移除没人用的订阅器。
+- `frontend/src/lib/chat-store.ts`：`entries`、`appendMessage` 和 `appendNotice`。
+- `frontend/src/lib/chat-session.ts`：把消息和系统提示写入 store；自己的上线提示不播报。
 - `frontend/src/lib/chat.ts`：导出 `CHAT_TEXT_LIMIT`。
 - `frontend/src/components/ui/message.tsx`、`bubble.tsx`、`marker.tsx`、`empty.tsx`：shadcn 组件，由 registry 装入。
 
@@ -117,15 +125,17 @@
 
 - 两个客户端（Wails 窗口 + 浏览器或其他 WS 客户端）互发文字，双方都能看到，发送者只看到一条。
 - 聊天页不显示页头和在线行；点击右下角圆点能弹出成员和连接状态面板。
+- 空态显示图标、「还没有消息」和「说第一句」；点击按钮后输入框获得焦点。
 - 断线或同一身份被顶替后状态行出现错误和「重新连接」，点击后恢复。
 - 切到别的工具页，另一客户端发消息，切回来能看到，并停在底部。
+- 成员加入/离开时，列表出现一行居中小字，不是气泡。
 - 2000 字边界：1999 字可发，2001 字禁用；中文输入法选词按 Enter 不误发。
 - 375px 宽度下输入区可用，无横向溢出；圆点在右下角，和其他页面一致。
 - `pnpm typecheck`、`pnpm test`、`pnpm format`、`pnpm build` 全部通过，无 warning。
 
 ## 验证结果
 
-`pnpm typecheck`、`pnpm test`（42 个用例）、`pnpm format`、`pnpm build` 通过。Wails 窗口 + Node WS 客户端手动过双向收发、断线/顶号重连、切页后消息保留与滚动位置、IME、2000 字限制、375px 布局、圆点面板、头像 tooltip、明暗主题。
+`pnpm typecheck`、`pnpm test`（43 个用例）、`pnpm format`、`pnpm build` 通过。Wails 窗口 + Node WS 客户端手动过双向收发、成员加入/离开系统小字、断线/顶号重连、切页后消息保留与滚动位置、IME、2000 字限制、375px 布局、圆点面板、头像 tooltip、明暗主题。
 
 未验证：Windows 实机；真实网络闪断（用同一身份顶替覆盖了 `closed` 状态和重连路径）。
 

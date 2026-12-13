@@ -1,6 +1,6 @@
 import { cn } from 'cn'
 import { Loader2, SendHorizontal } from 'lucide-react'
-import { type KeyboardEvent, useRef, useState } from 'react'
+import { type KeyboardEvent, type RefObject, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { CHAT_TEXT_LIMIT, type ChatError, type ChatState } from '@/lib/chat'
@@ -17,9 +17,10 @@ type ComposerProps = {
 	state: ChatState
 	error?: ChatError
 	onSent: () => void
+	textareaRef?: RefObject<HTMLTextAreaElement | null>
 }
 
-export function Composer({ state, error, onSent }: ComposerProps) {
+export function Composer({ state, error, onSent, textareaRef }: ComposerProps) {
 	const [draft, setDraft] = useState('')
 	const composing = useRef(false)
 	const compositionEndedAt = useRef(0)
@@ -114,6 +115,7 @@ export function Composer({ state, error, onSent }: ComposerProps) {
 			</div>
 			<div className="flex items-end gap-2">
 				<Textarea
+					ref={textareaRef}
 					rows={1}
 					value={draft}
 					onChange={(event) => setDraft(event.target.value)}
