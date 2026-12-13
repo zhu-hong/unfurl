@@ -1,7 +1,7 @@
 import { API_BASE } from '@/config/app'
 import { getUser } from '@/lib/user'
 
-const TEXT_LIMIT = 2000
+export const CHAT_TEXT_LIMIT = 2000
 const RECONNECT_MIN_MS = 1000
 const RECONNECT_MAX_MS = 10000
 const HEARTBEAT_INTERVAL_MS = 15000
@@ -246,7 +246,7 @@ export function createChat(options: ChatOptions): ChatHandle {
 
 	const send = (text: string): boolean => {
 		const trimmed = text.trim()
-		if (trimmed === '' || [...trimmed].length > TEXT_LIMIT) {
+		if (trimmed === '' || [...trimmed].length > CHAT_TEXT_LIMIT) {
 			return false
 		}
 		if (!socket || socket.readyState !== WebSocket.OPEN) {

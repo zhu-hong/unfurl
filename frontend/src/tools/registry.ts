@@ -1,4 +1,10 @@
-import { ListVideo, type LucideIcon, Scissors, Tv } from 'lucide-react'
+import {
+	ListVideo,
+	type LucideIcon,
+	MessagesSquare,
+	Scissors,
+	Tv,
+} from 'lucide-react'
 import { type ComponentType, lazy } from 'react'
 import { IPTV_ADMIN_URL } from '@/config/iptv'
 
@@ -15,6 +21,10 @@ type ToolMetadata = {
 export type Tool =
 	| (ToolMetadata & {
 			type: 'internal'
+			// fill 让工具页内容占满剩余高度，自己管滚动；默认仍是整页滚动。
+			layout?: 'fill'
+			// 去掉工具页顶部的图标和标题，页面自己安排顶部。
+			hideHeader?: boolean
 			// Loaded on first visit, so the shell does not ship every tool up front.
 			component: ComponentType
 	  })
@@ -24,6 +34,16 @@ export type Tool =
 	  })
 
 export const tools: Tool[] = [
+	{
+		type: 'internal',
+		id: 'chat',
+		name: '同频',
+		group: '近场',
+		icon: MessagesSquare,
+		layout: 'fill',
+		hideHeader: true,
+		component: lazy(() => import('./chat')),
+	},
 	{
 		type: 'internal',
 		id: 'bf-subscriptions',

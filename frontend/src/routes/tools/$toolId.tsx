@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
+import { cn } from 'cn'
 import {
 	Activity,
 	Suspense,
@@ -63,6 +64,7 @@ type ToolViewProps = {
 function ToolView({ tool, active }: ToolViewProps) {
 	const Icon = tool.icon
 	const Content = tool.component
+	const fill = tool.layout === 'fill'
 
 	const scrollerRef = useRef<HTMLDivElement>(null)
 	const savedScrollTop = useRef(0)
@@ -89,20 +91,48 @@ function ToolView({ tool, active }: ToolViewProps) {
 	}
 
 	return (
-		<div ref={scrollerRef} className="h-full overflow-auto" onScroll={onScroll}>
-			<div className="mx-auto flex max-w-2xl flex-col gap-4 p-8">
-				<div className="flex items-center gap-3">
-					<div className="flex size-9 items-center justify-center rounded-lg bg-muted">
-						<Icon className="size-4" />
+		<div
+			ref={scrollerRef}
+			className={cn('h-full', fill ? 'overflow-hidden' : 'overflow-auto')}
+			onScroll={fill ? undefined : onScroll}
+		>
+			{fill ? (
+				<div className="mx-auto flex h-full max-w-2xl flex-col">
+					{!tool.hideHeader && (
+						<div className="flex items-center gap-3 px-8 pt-8 pb-4">
+							<div className="flex size-9 items-center justify-center rounded-lg bg-muted">
+								<Icon className="size-4" />
+							</div>
+							<h1 className="text-lg font-semibold">{tool.name}</h1>
+						</div>
+					)}
+					<div className="min-h-0 flex-1">
+						<Suspense
+							fallback={
+								<div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+									加载中…
+								</div>
+							}
+						>
+							<Content />
+						</Suspense>
 					</div>
-					<h1 className="text-lg font-semibold">{tool.name}</h1>
 				</div>
-				<Suspense
-					fallback={<p className="text-sm text-muted-foreground">加载中…</p>}
-				>
-					<Content />
-				</Suspense>
-			</div>
+			) : (
+				<div className="mx-auto flex max-w-2xl flex-col gap-4 p-8">
+					<div className="flex items-center gap-3">
+						<div className="flex size-9 items-center justify-center rounded-lg bg-muted">
+							<Icon className="size-4" />
+						</div>
+						<h1 className="text-lg font-semibold">{tool.name}</h1>
+					</div>
+					<Suspense
+						fallback={<p className="text-sm text-muted-foreground">加载中…</p>}
+					>
+						<Content />
+					</Suspense>
+				</div>
+			)}
 		</div>
 	)
 }
