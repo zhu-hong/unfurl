@@ -26,19 +26,19 @@ export type Tool =
 export const tools: Tool[] = [
 	{
 		type: 'internal',
-		id: 'bf-adblock',
-		name: '暴风资源去广告',
-		group: '暴风资源',
-		icon: Scissors,
-		component: lazy(() => import('./bf-adblock')),
-	},
-	{
-		type: 'internal',
 		id: 'bf-subscriptions',
 		name: '暴风资源订阅',
 		group: '暴风资源',
 		icon: ListVideo,
 		component: lazy(() => import('./bf-subscriptions')),
+	},
+	{
+		type: 'internal',
+		id: 'bf-adblock',
+		name: '暴风资源去广告',
+		group: '暴风资源',
+		icon: Scissors,
+		component: lazy(() => import('./bf-adblock')),
 	},
 	{
 		type: 'external',
