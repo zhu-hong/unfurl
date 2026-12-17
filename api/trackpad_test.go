@@ -22,6 +22,7 @@ type stubTrackpadInput struct {
 	mu       sync.Mutex
 	moves    [][2]int
 	scrolls  [][2]int
+	zooms    []int
 	clicks   []string
 	downs    []string
 	ups      []string
@@ -32,6 +33,7 @@ type stubTrackpadInput struct {
 type stubTrackpadCalls struct {
 	moves    [][2]int
 	scrolls  [][2]int
+	zooms    []int
 	clicks   []string
 	downs    []string
 	ups      []string
@@ -56,6 +58,13 @@ func (s *stubTrackpadInput) Scroll(dx, dy int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.scrolls = append(s.scrolls, [2]int{dx, dy})
+	return nil
+}
+
+func (s *stubTrackpadInput) Zoom(dy int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.zooms = append(s.zooms, dy)
 	return nil
 }
 
@@ -100,6 +109,7 @@ func (s *stubTrackpadInput) calls() stubTrackpadCalls {
 	return stubTrackpadCalls{
 		moves:    append([][2]int(nil), s.moves...),
 		scrolls:  append([][2]int(nil), s.scrolls...),
+		zooms:    append([]int(nil), s.zooms...),
 		clicks:   append([]string(nil), s.clicks...),
 		downs:    append([]string(nil), s.downs...),
 		ups:      append([]string(nil), s.ups...),
@@ -126,7 +136,12 @@ func newTrackpadServer(t *testing.T, input *stubTrackpadInput) (*httptest.Server
 
 func dialTrackpad(t *testing.T, server *httptest.Server, opts *websocket.DialOptions) *websocket.Conn {
 	t.Helper()
-	url := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/trackpad/ws"
+	return dialTrackpadAt(t, server, "/api/trackpad/ws", opts)
+}
+
+func dialTrackpadAt(t *testing.T, server *httptest.Server, path string, opts *websocket.DialOptions) *websocket.Conn {
+	t.Helper()
+	url := "ws" + strings.TrimPrefix(server.URL, "http") + path
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, url, opts)
@@ -325,12 +340,15 @@ func TestTrackpadSocketProcessesInputAndAcks(t *testing.T) {
 	writeFrame(t, conn, `{"type":"click","button":"left"}`)
 	writeFrame(t, conn, `{"type":"move","dx":1,"dy":2}`)
 	writeFrame(t, conn, `{"type":"scroll","dx":0,"dy":4}`)
+	writeFrame(t, conn, `{"type":"zoom","dy":-3}`)
 	writeFrame(t, conn, `{"type":"down","button":"left"}`)
 	writeFrame(t, conn, `{"type":"up","button":"left"}`)
 	writeFrame(t, conn, `{"type":"text","text":"你好"}`)
 	typed := readFrame[typedFrame](t, conn)
 	writeFrame(t, conn, `{"type":"key","key":"enter"}`)
 	keyed := readFrame[keyedFrame](t, conn)
+	writeFrame(t, conn, `{"type":"key","key":"backspace"}`)
+	backspaceKeyed := readFrame[keyedFrame](t, conn)
 	writeFrame(t, conn, `{"type":"ping"}`)
 	pong := readFrame[pongFrame](t, conn)
 
@@ -339,6 +357,9 @@ func TestTrackpadSocketProcessesInputAndAcks(t *testing.T) {
 	}
 	if keyed.Type != "keyed" || keyed.Key != "enter" {
 		t.Fatalf("keyed = %+v", keyed)
+	}
+	if backspaceKeyed.Type != "keyed" || backspaceKeyed.Key != "backspace" {
+		t.Fatalf("backspace keyed = %+v", backspaceKeyed)
 	}
 	if pong.Type != "pong" {
 		t.Fatalf("pong = %+v", pong)
@@ -354,10 +375,13 @@ func TestTrackpadSocketProcessesInputAndAcks(t *testing.T) {
 	if len(got.scrolls) != 1 || got.scrolls[0] != [2]int{0, 4} {
 		t.Fatalf("scrolls = %v", got.scrolls)
 	}
+	if len(got.zooms) != 1 || got.zooms[0] != -3 {
+		t.Fatalf("zooms = %v", got.zooms)
+	}
 	if len(got.downs) != 1 || got.downs[0] != "left" || len(got.ups) != 1 || got.ups[0] != "left" {
 		t.Fatalf("downs=%v ups=%v", got.downs, got.ups)
 	}
-	if len(got.keys) != 1 || got.keys[0] != "enter" {
+	if len(got.keys) != 2 || got.keys[0] != "enter" || got.keys[1] != "backspace" {
 		t.Fatalf("keys = %v", got.keys)
 	}
 	if got.textRuns != 1 {
@@ -365,27 +389,92 @@ func TestTrackpadSocketProcessesInputAndAcks(t *testing.T) {
 	}
 }
 
-func TestTrackpadSocketRejectsBadFrame(t *testing.T) {
-	server, _ := newTrackpadServer(t, &stubTrackpadInput{supported: true, trusted: true})
-	conn := dialTrackpad(t, server, nil)
-	writeFrame(t, conn, `{"type":"key","key":"escape"}`)
-
-	errFrame := readFrame[errorFrame](t, conn)
-	if errFrame.Type != "error" || errFrame.Code != "trackpad_bad_message" {
-		t.Fatalf("error frame = %+v", errFrame)
+func TestTrackpadSocketIgnoresBadMessageWithoutClosing(t *testing.T) {
+	cases := []struct {
+		name    string
+		write   func(t *testing.T, conn *websocket.Conn)
+		message string
+	}{
+		{
+			name: "unsupported key",
+			write: func(t *testing.T, conn *websocket.Conn) {
+				writeFrame(t, conn, `{"type":"key","key":"escape"}`)
+			},
+			message: "消息格式不对",
+		},
+		{
+			name: "malformed JSON",
+			write: func(t *testing.T, conn *websocket.Conn) {
+				writeFrame(t, conn, "not json")
+			},
+			message: "消息格式不对",
+		},
+		{
+			name: "ping with input fields",
+			write: func(t *testing.T, conn *websocket.Conn) {
+				writeFrame(t, conn, `{"type":"ping","dx":1}`)
+			},
+			message: "ping 不接受其他字段",
+		},
+		{
+			name: "binary frame",
+			write: func(t *testing.T, conn *websocket.Conn) {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if err := conn.Write(ctx, websocket.MessageBinary, []byte("binary")); err != nil {
+					t.Fatalf("write binary: %v", err)
+				}
+			},
+			message: "只接受文本消息",
+		},
 	}
-	if code := readCloseCode(t, conn); code != websocket.StatusPolicyViolation {
-		t.Fatalf("close code = %d, want %d", code, websocket.StatusPolicyViolation)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server, _ := newTrackpadServer(t, &stubTrackpadInput{supported: true, trusted: true})
+			conn := dialTrackpad(t, server, nil)
+			tc.write(t, conn)
+
+			errFrame := readFrame[errorFrame](t, conn)
+			if errFrame.Type != "error" ||
+				errFrame.Code != "trackpad_bad_message" ||
+				errFrame.Message != tc.message {
+				t.Fatalf("error frame = %+v", errFrame)
+			}
+
+			writeFrame(t, conn, `{"type":"ping"}`)
+			if pong := readFrame[pongFrame](t, conn); pong.Type != "pong" {
+				t.Fatalf("pong = %+v", pong)
+			}
+			writeFrame(t, conn, `{"type":"key","key":"enter"}`)
+			if keyed := readFrame[keyedFrame](t, conn); keyed.Type != "keyed" || keyed.Key != "enter" {
+				t.Fatalf("keyed = %+v", keyed)
+			}
+		})
 	}
 }
 
-func TestTrackpadSocketReplacementClosesOld(t *testing.T) {
+func TestTrackpadSocketControlledRequiresTakeover(t *testing.T) {
 	server, _ := newTrackpadServer(t, &stubTrackpadInput{supported: true, trusted: true})
 	old := dialTrackpad(t, server, nil)
-	_ = dialTrackpad(t, server, nil)
 
+	blocked := dialTrackpadAt(t, server, "/api/trackpad/ws", nil)
+	if code := readCloseCode(t, blocked); int(code) != trackpad.CloseControlled {
+		t.Fatalf("blocked close code = %d, want %d", code, trackpad.CloseControlled)
+	}
+
+	// 被拒绝的连接不能关闭或干扰原来的控制器。
+	writeFrame(t, old, `{"type":"ping"}`)
+	if pong := readFrame[pongFrame](t, old); pong.Type != "pong" {
+		t.Fatalf("old controller pong = %+v", pong)
+	}
+
+	replacement := dialTrackpadAt(t, server, "/api/trackpad/ws?takeover=1", nil)
 	if code := readCloseCode(t, old); int(code) != trackpad.CloseReplaced {
 		t.Fatalf("old close code = %d, want %d", code, trackpad.CloseReplaced)
+	}
+	writeFrame(t, replacement, `{"type":"ping"}`)
+	if pong := readFrame[pongFrame](t, replacement); pong.Type != "pong" {
+		t.Fatalf("replacement controller pong = %+v", pong)
 	}
 }
 

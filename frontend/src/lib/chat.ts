@@ -78,7 +78,7 @@ function parseFrame(raw: string): ServerFrame | null {
 	}
 }
 
-// createChat 维护一条到 /api/ws 的连接：建连、心跳、退避重连、收发回调。
+// createChat 维护一条到 /api/chat/ws 的连接：建连、心跳、退避重连、收发回调。
 // 它不渲染任何东西，也不弹提示，所有结果都通过回调交给调用方。
 export function createChat(options: ChatOptions): ChatHandle {
 	const clientId = getUser().id
@@ -146,7 +146,7 @@ export function createChat(options: ChatOptions): ChatHandle {
 		const base = API_BASE.replace(/^http/, 'ws')
 		// 建连时先把名字定下来；握手期间改了名，就在 open 后补一帧 rename。
 		const nameForURL = currentName
-		const url = `${base}/api/ws?id=${encodeURIComponent(clientId)}&name=${encodeURIComponent(nameForURL)}`
+		const url = `${base}/api/chat/ws?id=${encodeURIComponent(clientId)}&name=${encodeURIComponent(nameForURL)}`
 		const current = new WebSocket(url)
 		socket = current
 

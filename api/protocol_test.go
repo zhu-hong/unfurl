@@ -151,7 +151,7 @@ var apiEndpoints = []apiProbe{
 	},
 	{
 		method: http.MethodGet,
-		path:   func(string) string { return "/api/ws?id=probe-client&name=probe" },
+		path:   func(string) string { return "/api/chat/ws?id=probe-client&name=probe" },
 		want:   "upgrade",
 	},
 	{

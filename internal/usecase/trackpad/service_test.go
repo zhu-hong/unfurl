@@ -25,6 +25,7 @@ type fakeInput struct {
 	mu      sync.Mutex
 	moves   [][2]int
 	scrolls [][2]int
+	zooms   []int
 	clicks  []string
 	downs   []string
 	ups     []string
@@ -55,6 +56,13 @@ func (f *fakeInput) Scroll(dx, dy int) error {
 		return f.moveErr
 	}
 	f.scrolls = append(f.scrolls, [2]int{dx, dy})
+	return nil
+}
+
+func (f *fakeInput) Zoom(dy int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.zooms = append(f.zooms, dy)
 	return nil
 }
 
@@ -165,7 +173,7 @@ func startService(t *testing.T, input *fakeInput) *Service {
 
 func joinSession(t *testing.T, svc *Service, conn Conn) uint64 {
 	t.Helper()
-	id, err := svc.Join(conn)
+	id, err := svc.Join(conn, false)
 	if err != nil {
 		t.Fatalf("join: %v", err)
 	}
@@ -213,12 +221,40 @@ func TestRefreshStartsOnlyWhenSupportedAndTrusted(t *testing.T) {
 
 func TestJoinRequiresRunningService(t *testing.T) {
 	svc := New(&fakeInput{supported: true, trusted: false})
-	if _, err := svc.Join(&fakeConn{}); !errors.Is(err, ErrNotRunning) {
+	if _, err := svc.Join(&fakeConn{}, false); !errors.Is(err, ErrNotRunning) {
 		t.Fatalf("join error = %v, want ErrNotRunning", err)
 	}
 }
 
-func TestJoinReleasesPreviousButtonsAndClosesPreviousConn(t *testing.T) {
+func TestJoinControlledDoesNotReplaceCurrent(t *testing.T) {
+	input := &fakeInput{supported: true, trusted: true}
+	svc := startService(t, input)
+	old := &fakeConn{}
+	oldID := joinSession(t, svc, old)
+	if _, err := svc.Handle(oldID, domaintrackpad.Command{
+		Type: domaintrackpad.CommandDown, Button: domaintrackpad.ButtonLeft,
+	}); err != nil {
+		t.Fatalf("mouse down: %v", err)
+	}
+
+	blocked := &fakeConn{}
+	if _, err := svc.Join(blocked, false); !errors.Is(err, ErrControlled) {
+		t.Fatalf("join error = %v, want ErrControlled", err)
+	}
+	if len(input.ups) != 0 {
+		t.Fatalf("rejected join released buttons: %v", input.ups)
+	}
+	if old.isClosed() || blocked.isClosed() {
+		t.Fatalf("rejected join closed connections: old=%v blocked=%v", old.isClosed(), blocked.isClosed())
+	}
+	if _, err := svc.Handle(oldID, domaintrackpad.Command{
+		Type: domaintrackpad.CommandMove, DX: 1,
+	}); err != nil {
+		t.Fatalf("old controller lost control: %v", err)
+	}
+}
+
+func TestJoinTakeoverReleasesPreviousButtonsAndClosesPreviousConn(t *testing.T) {
 	input := &fakeInput{supported: true, trusted: true}
 	svc := startService(t, input)
 	old := &fakeConn{}
@@ -230,7 +266,10 @@ func TestJoinReleasesPreviousButtonsAndClosesPreviousConn(t *testing.T) {
 	}
 
 	current := &fakeConn{}
-	newID := joinSession(t, svc, current)
+	newID, err := svc.Join(current, true)
+	if err != nil {
+		t.Fatalf("takeover join: %v", err)
+	}
 	if newID == oldID {
 		t.Fatalf("new session id = old id %d", newID)
 	}
@@ -251,7 +290,10 @@ func TestLeaveDoesNotReleaseButtonsOfReplacement(t *testing.T) {
 	svc := startService(t, input)
 	oldID := joinSession(t, svc, &fakeConn{})
 	newConn := &fakeConn{}
-	newID := joinSession(t, svc, newConn)
+	newID, err := svc.Join(newConn, true)
+	if err != nil {
+		t.Fatalf("takeover join: %v", err)
+	}
 	if _, err := svc.Handle(newID, domaintrackpad.Command{
 		Type: domaintrackpad.CommandDown, Button: domaintrackpad.ButtonRight,
 	}); err != nil {
@@ -275,7 +317,7 @@ func TestLeaveDoesNotReleaseButtonsOfReplacement(t *testing.T) {
 	}
 }
 
-func TestHandleAccumulatesFractionalMoveAndScroll(t *testing.T) {
+func TestHandleAccumulatesFractionalMoveScrollAndZoom(t *testing.T) {
 	input := &fakeInput{supported: true, trusted: true}
 	svc := startService(t, input)
 	id := joinSession(t, svc, &fakeConn{})
@@ -301,6 +343,16 @@ func TestHandleAccumulatesFractionalMoveAndScroll(t *testing.T) {
 	}
 	if len(input.scrolls) != 1 || input.scrolls[0] != [2]int{1, 1} {
 		t.Fatalf("scrolls = %v, want [[1 1]]", input.scrolls)
+	}
+
+	if _, err := svc.Handle(id, domaintrackpad.Command{Type: domaintrackpad.CommandZoom, DY: 0.6}); err != nil {
+		t.Fatalf("zoom: %v", err)
+	}
+	if _, err := svc.Handle(id, domaintrackpad.Command{Type: domaintrackpad.CommandZoom, DY: 0.6}); err != nil {
+		t.Fatalf("zoom: %v", err)
+	}
+	if len(input.zooms) != 1 || input.zooms[0] != 1 {
+		t.Fatalf("zooms = %v, want [1]", input.zooms)
 	}
 }
 
@@ -366,6 +418,14 @@ func TestTypeTextSplitsAndAcknowledgesRuneCount(t *testing.T) {
 	if ack.Key != "enter" || len(input.keys) != 1 || input.keys[0] != "enter" {
 		t.Fatalf("key ack = %+v, keys = %v", ack, input.keys)
 	}
+
+	ack, err = svc.Handle(id, domaintrackpad.Command{Type: domaintrackpad.CommandKey, Key: "backspace"})
+	if err != nil {
+		t.Fatalf("backspace: %v", err)
+	}
+	if ack.Key != "backspace" || len(input.keys) != 2 || input.keys[1] != "backspace" {
+		t.Fatalf("key ack = %+v, keys = %v", ack, input.keys)
+	}
 }
 
 func TestRefreshStoppingReleasesAndClosesCurrentSession(t *testing.T) {
@@ -393,7 +453,7 @@ func TestRefreshStoppingReleasesAndClosesCurrentSession(t *testing.T) {
 	if !conn.isClosed() || conn.closeCode() != ClosePermission {
 		t.Fatalf("conn closed=%v code=%d, want %d", conn.isClosed(), conn.closeCode(), ClosePermission)
 	}
-	if _, err := svc.Join(&fakeConn{}); !errors.Is(err, ErrNotRunning) {
+	if _, err := svc.Join(&fakeConn{}, false); !errors.Is(err, ErrNotRunning) {
 		t.Fatalf("join after stop = %v, want ErrNotRunning", err)
 	}
 }

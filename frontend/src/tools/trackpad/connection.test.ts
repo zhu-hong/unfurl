@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
 	createTrackpadConnection,
+	type TrackpadConnectionError,
 	type TrackpadSocket,
 	type TrackpadSocketOptions,
 } from './connection'
@@ -43,10 +44,11 @@ class FakeSocket implements TrackpadSocket {
 	}
 }
 
-function setup() {
+function setup(extra: Partial<TrackpadSocketOptions> = {}) {
 	const sockets: FakeSocket[] = []
 	const urls: string[] = []
 	const options: TrackpadSocketOptions = {
+		...extra,
 		createSocket: (url) => {
 			urls.push(url)
 			const socket = new FakeSocket()
@@ -92,8 +94,20 @@ describe('createTrackpadConnection', () => {
 		await expect(typed).resolves.toBe(2)
 
 		const keyed = connection.sendKey('enter')
+		expect(JSON.parse(socket.sent[2])).toEqual({
+			type: 'key',
+			key: 'enter',
+		})
 		socket.message({ type: 'keyed', key: 'enter' })
 		await expect(keyed).resolves.toBeUndefined()
+
+		const backspace = connection.sendKey('backspace')
+		expect(JSON.parse(socket.sent[3])).toEqual({
+			type: 'key',
+			key: 'backspace',
+		})
+		socket.message({ type: 'keyed', key: 'backspace' })
+		await expect(backspace).resolves.toBeUndefined()
 	})
 
 	it('网络断开按退避时间重连', () => {
@@ -142,6 +156,40 @@ describe('createTrackpadConnection', () => {
 		expect(sockets).toHaveLength(2)
 	})
 
+	it('消息格式错误只拒绝当前请求，不关闭连接', async () => {
+		const rejected: TrackpadConnectionError[] = []
+		const { connection, sockets } = setup({
+			onMessageRejected: (error) => rejected.push(error),
+		})
+		const socket = sockets[0]
+		socket.open()
+		const pending = connection.sendKey('enter')
+
+		socket.message({
+			type: 'error',
+			code: 'trackpad_bad_message',
+			message: '消息格式不对',
+		})
+
+		await expect(pending).rejects.toMatchObject({
+			code: 'trackpad_bad_message',
+			message: '消息格式不对',
+		})
+		expect(rejected).toEqual([
+			{ code: 'trackpad_bad_message', message: '消息格式不对' },
+		])
+		expect(connection.snapshot()).toEqual({ state: 'open' })
+		expect(socket.closedWith).toBeNull()
+
+		const backspace = connection.sendKey('backspace')
+		expect(JSON.parse(socket.sent[1])).toEqual({
+			type: 'key',
+			key: 'backspace',
+		})
+		socket.message({ type: 'keyed', key: 'backspace' })
+		await expect(backspace).resolves.toBeUndefined()
+	})
+
 	it.each([
 		[4003, 'trackpad_replaced'],
 		[4004, 'trackpad_permission_required'],
@@ -156,6 +204,39 @@ describe('createTrackpadConnection', () => {
 		expect(connection.snapshot().error?.code).toBe(expectedCode)
 		vi.advanceTimersByTime(10000)
 		expect(sockets).toHaveLength(1)
+	})
+
+	it('被其他设备控制时等待显式接管，自动重连不带 takeover', () => {
+		const { connection, sockets, urls } = setup()
+		const first = sockets[0]
+		first.open()
+		first.serverClose(4005, 'controlled by another device')
+
+		expect(connection.snapshot()).toEqual({ state: 'controlled' })
+		vi.advanceTimersByTime(10000)
+		expect(sockets).toHaveLength(1)
+
+		connection.takeover()
+		expect(connection.snapshot().state).toBe('connecting')
+		expect(urls[1]).toBe('ws://test/api/trackpad/ws?takeover=1')
+
+		sockets[1].open()
+		expect(connection.snapshot().state).toBe('open')
+		sockets[1].serverClose(1006)
+		vi.advanceTimersByTime(1000)
+		expect(sockets).toHaveLength(3)
+		expect(urls[2]).toBe('ws://test/api/trackpad/ws')
+	})
+
+	it('被接管后点击接管使用 takeover 连接', () => {
+		const { connection, sockets, urls } = setup()
+		sockets[0].open()
+		sockets[0].serverClose(4003, 'replaced by another controller')
+
+		expect(connection.snapshot().error?.code).toBe('trackpad_replaced')
+		connection.takeover()
+		expect(connection.snapshot().state).toBe('connecting')
+		expect(urls[1]).toBe('ws://test/api/trackpad/ws?takeover=1')
 	})
 
 	it('心跳发送 ping，长时间无消息后关闭连接', () => {
@@ -184,7 +265,7 @@ describe('createTrackpadConnection', () => {
 		await expect(connection.sendKey('enter')).rejects.toThrow('还未连接')
 	})
 
-	it('同一时间只允许一个文字或回车请求', async () => {
+	it('同一时间只允许一个文字或按键请求', async () => {
 		const { connection, sockets } = setup()
 		sockets[0].open()
 		const first = connection.sendText('a')

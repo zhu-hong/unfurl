@@ -25,6 +25,8 @@ func (*System) MoveRelative(int, int) error { return errUnsupported }
 
 func (*System) Scroll(int, int) error { return errUnsupported }
 
+func (*System) Zoom(int) error { return errUnsupported }
+
 func (*System) Click(string) error { return errUnsupported }
 
 func (*System) MouseDown(string) error { return errUnsupported }

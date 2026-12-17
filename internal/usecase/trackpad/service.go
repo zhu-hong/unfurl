@@ -15,6 +15,8 @@ var (
 	ErrNotRunning = errors.New("trackpad control service is not running")
 	// ErrSuperseded 表示当前连接已经被新的控制器接管。
 	ErrSuperseded = errors.New("trackpad controller was superseded")
+	// ErrControlled 表示控制权正在被另一个连接占用。
+	ErrControlled = errors.New("trackpad is controlled by another device")
 )
 
 // 关闭码使用 WebSocket 标准范围和私有应用范围。
@@ -22,6 +24,7 @@ const (
 	CloseGoingAway  = 1001
 	CloseReplaced   = 4003
 	ClosePermission = 4004
+	CloseControlled = 4005
 )
 
 // Input 是平台提供的输入注入和权限能力。
@@ -31,6 +34,7 @@ type Input interface {
 	OpenAccessibilitySettings() error
 	MoveRelative(dx, dy int) error
 	Scroll(dx, dy int) error
+	Zoom(dy int) error
 	Click(button string) error
 	MouseDown(button string) error
 	MouseUp(button string) error
@@ -74,6 +78,7 @@ type Service struct {
 	moveY       float64
 	scrollX     float64
 	scrollY     float64
+	zoomY       float64
 	pressed     map[domaintrackpad.Button]bool
 }
 
@@ -130,8 +135,9 @@ func (s *Service) Supported() bool {
 	return s.status.Supported
 }
 
-// Join 让新连接成为当前控制器，并释放旧控制器按住的鼠标键。
-func (s *Service) Join(conn Conn) (uint64, error) {
+// Join 让新连接成为当前控制器。没有 takeover 时，已有控制者会拒绝新连接，
+// 不释放按键也不关闭旧连接；只有显式 takeover 才直接替换。
+func (s *Service) Join(conn Conn, takeover bool) (uint64, error) {
 	s.mu.Lock()
 	if !s.status.Running {
 		s.mu.Unlock()
@@ -139,6 +145,10 @@ func (s *Service) Join(conn Conn) (uint64, error) {
 	}
 
 	previous := s.current
+	if previous != nil && !takeover {
+		s.mu.Unlock()
+		return 0, ErrControlled
+	}
 	if err := s.releaseAllLocked(); err != nil {
 		s.mu.Unlock()
 		return 0, fmt.Errorf("释放旧控制器的按键失败：%w", err)
@@ -189,6 +199,9 @@ func (s *Service) Handle(id uint64, command domaintrackpad.Command) (Ack, error)
 		s.scrollX += command.DX
 		s.scrollY += command.DY
 		return Ack{}, s.flushScrollLocked()
+	case domaintrackpad.CommandZoom:
+		s.zoomY += command.DY
+		return Ack{}, s.flushZoomLocked()
 	case domaintrackpad.CommandClick:
 		return Ack{}, s.input.Click(string(command.Button))
 	case domaintrackpad.CommandDown:
@@ -258,6 +271,15 @@ func (s *Service) flushScrollLocked() error {
 	return s.input.Scroll(dx, dy)
 }
 
+func (s *Service) flushZoomLocked() error {
+	dy := int(s.zoomY)
+	if dy == 0 {
+		return nil
+	}
+	s.zoomY -= float64(dy)
+	return s.input.Zoom(dy)
+}
+
 func (s *Service) releaseAllLocked() error {
 	var errs []error
 	for _, button := range []domaintrackpad.Button{
@@ -281,4 +303,5 @@ func (s *Service) resetMotionLocked() {
 	s.moveY = 0
 	s.scrollX = 0
 	s.scrollY = 0
+	s.zoomY = 0
 }

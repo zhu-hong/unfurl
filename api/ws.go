@@ -37,9 +37,9 @@ const (
 
 var errChatQueueFull = errors.New("chat send queue full")
 
-// registerChatRoutes mounts the single room socket at /api/ws.
+// registerChatRoutes mounts the single room socket at /api/chat/ws.
 func registerChatRoutes(engine *gin.Engine, deps Deps) {
-	engine.GET("/api/ws", chatSocket(deps))
+	engine.GET("/api/chat/ws", chatSocket(deps))
 }
 
 type memberDTO struct {

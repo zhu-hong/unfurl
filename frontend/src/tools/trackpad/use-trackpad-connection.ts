@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { toast } from '@/components/ui/toast'
 import {
 	createTrackpadConnection,
 	type TrackpadConnection,
@@ -20,7 +21,15 @@ function acquire(url: string): TrackpadConnection {
 	if (sharedConnection !== null) {
 		sharedConnection.close()
 	}
-	sharedConnection = createTrackpadConnection(url)
+	sharedConnection = createTrackpadConnection(url, {
+		onMessageRejected: (error) => {
+			toast.add({
+				type: 'error',
+				title: error.message,
+				description: '这条消息已忽略，连接保持。',
+			})
+		},
+	})
 	sharedURL = url
 	return sharedConnection
 }

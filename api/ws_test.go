@@ -28,7 +28,7 @@ func chatServer(t *testing.T, maxClients int) (*httptest.Server, *chat.Hub) {
 func dialChat(t *testing.T, server *httptest.Server, id, name string) *websocket.Conn {
 	t.Helper()
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") +
-		"/api/ws?id=" + url.QueryEscape(id) + "&name=" + url.QueryEscape(name)
+		"/api/chat/ws?id=" + url.QueryEscape(id) + "&name=" + url.QueryEscape(name)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -126,7 +126,7 @@ func TestChatSocketDeliversMessages(t *testing.T) {
 func TestChatSocketRequiresUpgrade(t *testing.T) {
 	server, _ := chatServer(t, 20)
 
-	resp, err := http.Get(server.URL + "/api/ws?id=client-a&name=" + url.QueryEscape("甲"))
+	resp, err := http.Get(server.URL + "/api/chat/ws?id=client-a&name=" + url.QueryEscape("甲"))
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestChatSocketRequiresUpgrade(t *testing.T) {
 func TestChatSocketRejectsBadName(t *testing.T) {
 	server, _ := chatServer(t, 20)
 
-	resp, err := http.Get(server.URL + "/api/ws?id=client-a&name=%20%20")
+	resp, err := http.Get(server.URL + "/api/chat/ws?id=client-a&name=%20%20")
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestChatSocketRejectsBadName(t *testing.T) {
 func TestChatSocketRejectsBadID(t *testing.T) {
 	server, _ := chatServer(t, 20)
 
-	resp, err := http.Get(server.URL + "/api/ws?id=short&name=" + url.QueryEscape("甲"))
+	resp, err := http.Get(server.URL + "/api/chat/ws?id=short&name=" + url.QueryEscape("甲"))
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}

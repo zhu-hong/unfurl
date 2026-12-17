@@ -91,7 +91,7 @@ macOS 最低版本 26.0。
 - 成功：2xx + 业务对象本身，不加信封；204 表示无内容。
 - 失败：非 2xx + `{"error":{"code":"...","message":"..."}}`。code 形如 `<域>_<原因>`，发布后不改；message 只保证可展示，不保证稳定。
 - 例外：Content-Type 非 JSON 的端点（playlist、订阅下载）成功时不套信封，出错时仍返回 JSON 错误信封。
-- 例外：`GET /api/ws` 成功升级为 WebSocket（101）；缺 `Upgrade` 头、`id` 或 `name` 非法时返回 JSON 错误信封；升级后的错误走 WS 帧。
+- 例外：`GET /api/chat/ws` 成功升级为 WebSocket（101）；缺 `Upgrade` 头、`id` 或 `name` 非法时返回 JSON 错误信封；升级后的错误走 WS 帧。
 - 例外：`GET /api/trackpad/ws` 成功升级为 WebSocket（101）；控制服务未运行返回 403 `trackpad_permission_required`，缺 `Upgrade` 或 Origin 不允许返回 JSON 错误信封；升级后的错误走 WS 帧。
 - 新增或修改 `/api` 路由，必须同步登记到 `api/protocol_test.go` 的 `apiEndpoints`，并跑 `go test ./api`。
 - 主应用前端不直接 fetch，一律走 `frontend/src/lib/http.ts` 的 `request<T>`；播放器独立页例外，它用 `lib/http-core.ts` 和 `player/playlist.ts` 自己的抓取。

@@ -5,6 +5,7 @@ import {
 	Loader2,
 	Maximize2,
 	Minimize2,
+	MonitorSmartphone,
 	Settings2,
 } from 'lucide-react'
 import {
@@ -46,7 +47,11 @@ type PendingInput = {
 	moveY: number
 	scrollX: number
 	scrollY: number
+	zoomY: number
 }
+
+// 捏合两指间距的像素变化换算成系统滚动缩放的增量。
+const ZOOM_GAIN = 0.5
 
 function roundDelta(value: number): number {
 	return Math.round(value * 1000) / 1000
@@ -78,6 +83,7 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 		moveY: 0,
 		scrollX: 0,
 		scrollY: 0,
+		zoomY: 0,
 	})
 	const frameRef = useRef<number | null>(null)
 	const inertiaFrameRef = useRef<number | null>(null)
@@ -87,6 +93,7 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 		gesturesRef.current = new TrackpadGestures({
 			onMove: (dx, dy) => handlersRef.current.onMove?.(dx, dy),
 			onScroll: (dx, dy) => handlersRef.current.onScroll?.(dx, dy),
+			onZoom: (dy) => handlersRef.current.onZoom?.(dy),
 			onLeftClick: () => handlersRef.current.onLeftClick?.(),
 			onRightClick: () => handlersRef.current.onRightClick?.(),
 			onDragStart: () => handlersRef.current.onDragStart?.(),
@@ -106,10 +113,12 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 		const moveY = pending.moveY
 		const scrollX = pending.scrollX
 		const scrollY = pending.scrollY
+		const zoomY = pending.zoomY
 		pending.moveX = 0
 		pending.moveY = 0
 		pending.scrollX = 0
 		pending.scrollY = 0
+		pending.zoomY = 0
 
 		const conn = connectionRef.current
 		if (!conn || conn.snapshot().state !== 'open') {
@@ -124,6 +133,10 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 		const scrollDY = roundDelta(scrollY)
 		if (scrollDX !== 0 || scrollDY !== 0) {
 			conn.send({ type: 'scroll', dx: scrollDX, dy: scrollDY })
+		}
+		const zoomDY = roundDelta(zoomY)
+		if (zoomDY !== 0) {
+			conn.send({ type: 'zoom', dy: zoomDY })
 		}
 	}
 
@@ -147,6 +160,7 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 		pending.moveY = 0
 		pending.scrollX = 0
 		pending.scrollY = 0
+		pending.zoomY = 0
 	}
 
 	const flushNow = () => {
@@ -175,6 +189,14 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 		const direction = invertScroll ? -1 : 1
 		pendingRef.current.scrollX += dx * sensitivity * direction
 		pendingRef.current.scrollY += dy * sensitivity * direction
+		scheduleFlush()
+	}
+
+	const addZoom = (dy: number) => {
+		if (!isOnline()) {
+			return
+		}
+		pendingRef.current.zoomY += dy * ZOOM_GAIN
 		scheduleFlush()
 	}
 
@@ -386,6 +408,7 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 		handlersRef.current = {
 			onMove: addMove,
 			onScroll: addScroll,
+			onZoom: addZoom,
 			onLeftClick: () => sendClick('left'),
 			onRightClick: () => sendClick('right'),
 			onDragStart: startGestureDrag,
@@ -398,7 +421,7 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 		if (snapshot.state !== 'open') {
 			resetInput()
 		}
-		if (snapshot.state === 'closed') {
+		if (snapshot.state === 'closed' || snapshot.state === 'controlled') {
 			setKeyboardOpen(false)
 		}
 	}, [snapshot.state])
@@ -457,13 +480,15 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 				? '连接中'
 				: snapshot.state === 'reconnecting'
 					? '重连中'
-					: '已断开'
+					: snapshot.state === 'controlled'
+						? '被其他设备控制'
+						: '已断开'
 	const statusDot =
 		snapshot.state === 'open'
 			? 'bg-status-online'
 			: snapshot.state === 'closed'
 				? 'bg-destructive'
-				: snapshot.state === 'reconnecting'
+				: snapshot.state === 'reconnecting' || snapshot.state === 'controlled'
 					? 'bg-status-warning'
 					: 'bg-muted-foreground'
 	const errorCode = snapshot.error?.code
@@ -508,7 +533,27 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 				</div>
 				{snapshot.state !== 'open' && (
 					<div className="absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-xl bg-background/80 p-6 text-center backdrop-blur-sm">
-						{snapshot.state === 'closed' ? (
+						{snapshot.state === 'controlled' ? (
+							<>
+								<MonitorSmartphone className="size-6 text-muted-foreground" />
+								<div className="space-y-1">
+									<p role="alert" className="text-sm font-medium">
+										触摸板正在被其他设备控制
+									</p>
+									<p className="text-xs text-muted-foreground">
+										接管后，对方的控制会立即断开。
+									</p>
+								</div>
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									onClick={() => connection?.takeover()}
+								>
+									接管控制
+								</Button>
+							</>
+						) : snapshot.state === 'closed' ? (
 							<>
 								<CircleAlert className="size-6 text-destructive" />
 								<p role="alert" className="text-sm text-destructive">
@@ -524,7 +569,7 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 										type="button"
 										variant="outline"
 										size="sm"
-										onClick={() => connection?.reconnect()}
+										onClick={() => connection?.takeover()}
 									>
 										重新接管
 									</Button>

@@ -1,6 +1,6 @@
 import { cn } from 'cn'
-import { Loader2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { CornerDownLeft, Delete, Loader2 } from 'lucide-react'
+import { type MouseEvent, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
 	Sheet,
@@ -9,9 +9,12 @@ import {
 	SheetTitle,
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
-import type {
-	TrackpadConnection,
-	TrackpadConnectionSnapshot,
+import {
+	TRACKPAD_BAD_MESSAGE,
+	type TrackpadConnection,
+	type TrackpadConnectionSnapshot,
+	type TrackpadKey,
+	TrackpadRequestError,
 } from './connection'
 
 const TEXT_LIMIT = 2000
@@ -23,7 +26,7 @@ type KeyboardSheetProps = {
 	snapshot: TrackpadConnectionSnapshot
 }
 
-type Sending = 'text' | 'key' | null
+type Sending = 'text' | TrackpadKey | null
 
 function readViewport(): { height: number; bottom: number } {
 	if (typeof window === 'undefined') {
@@ -85,8 +88,10 @@ export function KeyboardSheet({
 	let statusLine = notice
 	if (sending === 'text') {
 		statusLine = '正在输入…'
-	} else if (sending === 'key') {
+	} else if (sending === 'enter') {
 		statusLine = '正在回车…'
+	} else if (sending === 'backspace') {
+		statusLine = '正在退格…'
 	} else if (!connected) {
 		statusLine =
 			snapshot.state === 'reconnecting'
@@ -96,6 +101,20 @@ export function KeyboardSheet({
 					: (snapshot.error?.message ?? '已断开')
 	}
 	const statusIsError = !connected && snapshot.state === 'closed'
+	const keepInputFocus = (event: MouseEvent<HTMLButtonElement>) => {
+		event.preventDefault()
+	}
+	const reportSendFailure = (activity: string, cause: unknown) => {
+		console.warn(`触摸板发送${activity}失败`, cause)
+		if (
+			cause instanceof TrackpadRequestError &&
+			cause.code === TRACKPAD_BAD_MESSAGE
+		) {
+			setNotice('')
+			return
+		}
+		setNotice(cause instanceof Error ? cause.message : '发送失败')
+	}
 
 	const sendText = async () => {
 		if (!connection || !connected || sending !== null || text.length === 0) {
@@ -109,25 +128,24 @@ export function KeyboardSheet({
 			setNotice(`已输入 ${chars} 字`)
 			setText((current) => (current === sendingText ? '' : current))
 		} catch (cause) {
-			console.warn('触摸板发送文字失败', cause)
-			setNotice(cause instanceof Error ? cause.message : '发送失败')
+			reportSendFailure('文字', cause)
 		} finally {
 			setSending(null)
 		}
 	}
 
-	const sendReturn = async () => {
+	const sendKeyTap = async (key: TrackpadKey) => {
 		if (!connection || !connected || sending !== null) {
 			return
 		}
-		setSending('key')
-		setNotice('正在回车…')
+		const label = key === 'enter' ? '回车' : '退格'
+		setSending(key)
+		setNotice(`正在${label}…`)
 		try {
-			await connection.sendKey('enter')
-			setNotice('已回车')
+			await connection.sendKey(key)
+			setNotice(`已${label}`)
 		} catch (cause) {
-			console.warn('触摸板发送回车失败', cause)
-			setNotice(cause instanceof Error ? cause.message : '发送失败')
+			reportSendFailure(label, cause)
 		} finally {
 			setSending(null)
 		}
@@ -151,6 +169,7 @@ export function KeyboardSheet({
 				<div className="flex flex-col gap-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
 					<Textarea
 						ref={textareaRef}
+						id="trackpad-keyboard-text"
 						value={text}
 						onChange={(event) => {
 							setText(event.target.value)
@@ -179,11 +198,12 @@ export function KeyboardSheet({
 							{text.length} / {TEXT_LIMIT}
 						</span>
 					</div>
-					<div className="flex gap-2">
+					<div className="grid grid-cols-2 gap-2">
 						<Button
 							type="button"
-							className="flex-1"
+							className="col-span-2"
 							disabled={!canSend}
+							onMouseDown={keepInputFocus}
 							onClick={() => void sendText()}
 						>
 							{sending === 'text' && (
@@ -194,17 +214,38 @@ export function KeyboardSheet({
 							)}
 							发送到 Mac
 						</Button>
+						{/* 功能键固定为退格和回车。 */}
 						<Button
 							type="button"
 							variant="outline"
 							disabled={!connected || sending !== null}
-							onClick={() => void sendReturn()}
+							onMouseDown={keepInputFocus}
+							onClick={() => void sendKeyTap('backspace')}
 						>
-							{sending === 'key' && (
+							{sending === 'backspace' ? (
 								<Loader2
 									data-icon="inline-start"
 									className="animate-spin motion-reduce:animate-none"
 								/>
+							) : (
+								<Delete data-icon="inline-start" />
+							)}
+							退格
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={!connected || sending !== null}
+							onMouseDown={keepInputFocus}
+							onClick={() => void sendKeyTap('enter')}
+						>
+							{sending === 'enter' ? (
+								<Loader2
+									data-icon="inline-start"
+									className="animate-spin motion-reduce:animate-none"
+								/>
+							) : (
+								<CornerDownLeft data-icon="inline-start" />
 							)}
 							回车
 						</Button>

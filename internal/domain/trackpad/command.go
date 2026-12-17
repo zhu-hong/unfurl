@@ -19,6 +19,7 @@ type CommandType string
 const (
 	CommandMove   CommandType = "move"
 	CommandScroll CommandType = "scroll"
+	CommandZoom   CommandType = "zoom"
 	CommandClick  CommandType = "click"
 	CommandDown   CommandType = "down"
 	CommandUp     CommandType = "up"
@@ -58,6 +59,19 @@ func Validate(c Command) error {
 		if math.Abs(c.DX) > MaxDelta || math.Abs(c.DY) > MaxDelta {
 			return fmt.Errorf("%s 的位移超过 %d", c.Type, MaxDelta)
 		}
+	case CommandZoom:
+		if c.Button != "" || c.Text != "" || c.Key != "" {
+			return fmt.Errorf("zoom 不接受按钮、文字或键")
+		}
+		if c.DX != 0 {
+			return fmt.Errorf("zoom 不接受横向位移")
+		}
+		if math.IsNaN(c.DY) || math.IsInf(c.DY, 0) {
+			return fmt.Errorf("zoom 的位移必须是有限数")
+		}
+		if math.Abs(c.DY) > MaxDelta {
+			return fmt.Errorf("zoom 的位移超过 %d", MaxDelta)
+		}
 	case CommandClick, CommandDown, CommandUp:
 		if !validButton(c.Button) {
 			return fmt.Errorf("不支持的鼠标键 %q", c.Button)
@@ -91,13 +105,22 @@ func Validate(c Command) error {
 		if c.DX != 0 || c.DY != 0 {
 			return fmt.Errorf("key 不接受位移")
 		}
-		if c.Key != "enter" {
+		if !validKey(c.Key) {
 			return fmt.Errorf("不支持的键 %q", c.Key)
 		}
 	default:
 		return fmt.Errorf("不支持的命令类型 %q", c.Type)
 	}
 	return nil
+}
+
+func validKey(key string) bool {
+	switch key {
+	case "enter", "backspace":
+		return true
+	default:
+		return false
+	}
 }
 
 func validButton(button Button) bool {

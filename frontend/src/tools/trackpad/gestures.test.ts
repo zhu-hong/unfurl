@@ -5,6 +5,7 @@ function fixture() {
 	const calls = {
 		moves: [] as [number, number][],
 		scrolls: [] as [number, number][],
+		zooms: [] as number[],
 		leftClicks: 0,
 		rightClicks: 0,
 		dragStarts: 0,
@@ -14,6 +15,7 @@ function fixture() {
 	const gestures = new TrackpadGestures({
 		onMove: (dx, dy) => calls.moves.push([dx, dy]),
 		onScroll: (dx, dy) => calls.scrolls.push([dx, dy]),
+		onZoom: (dy) => calls.zooms.push(dy),
 		onLeftClick: () => {
 			calls.leftClicks += 1
 		},
@@ -103,12 +105,128 @@ describe('TrackpadGestures', () => {
 		gestures.up(1, 30)
 		gestures.up(2, 30)
 
-		expect(calls.scrolls).toEqual([
-			[10, 0],
-			[10, 0],
-		])
+		expect(calls.scrolls).toEqual([[20, 0]])
+		expect(calls.zooms).toEqual([])
 		expect(calls.leftClicks).toBe(0)
 		expect(calls.rightClicks).toBe(0)
+	})
+
+	it('双指张开按两指间距变化上报放大', () => {
+		const { calls, gestures } = fixture()
+		gestures.down(1, 100, 100, 0)
+		gestures.down(2, 200, 100, 0)
+		gestures.move(1, 80, 100, 10)
+		gestures.move(2, 220, 100, 20)
+		gestures.up(1, 30)
+		gestures.up(2, 30)
+
+		expect(calls.zooms).toEqual([40])
+		expect(calls.scrolls).toEqual([])
+		expect(calls.flings).toEqual([])
+		expect(calls.leftClicks).toBe(0)
+		expect(calls.rightClicks).toBe(0)
+	})
+
+	it('双指捏合上报缩小', () => {
+		const { calls, gestures } = fixture()
+		gestures.down(1, 100, 100, 0)
+		gestures.down(2, 200, 100, 0)
+		gestures.move(1, 120, 100, 10)
+		gestures.move(2, 180, 100, 20)
+		gestures.up(1, 30)
+		gestures.up(2, 30)
+
+		expect(calls.zooms).toEqual([-40])
+		expect(calls.scrolls).toEqual([])
+		expect(calls.flings).toEqual([])
+	})
+
+	it('捏合判定后继续移动会连续上报缩放', () => {
+		const { calls, gestures } = fixture()
+		gestures.down(1, 100, 100, 0)
+		gestures.down(2, 200, 100, 0)
+		gestures.move(1, 80, 100, 10)
+		gestures.move(2, 220, 100, 20)
+		gestures.move(1, 70, 100, 30)
+		gestures.move(2, 230, 100, 40)
+		gestures.up(1, 50)
+		gestures.up(2, 50)
+
+		expect(calls.zooms).toEqual([40, 10, 10])
+		expect(calls.scrolls).toEqual([])
+	})
+
+	it('两指同向移动时不会因为手指速度差误判为捏合', () => {
+		const { calls, gestures } = fixture()
+		gestures.down(1, 100, 100, 0)
+		gestures.down(2, 200, 100, 0)
+		gestures.move(1, 130, 100, 10)
+		gestures.move(2, 204, 100, 20)
+		gestures.up(1, 30)
+		gestures.up(2, 30)
+
+		expect(calls.scrolls).toEqual([[17, 0]])
+		expect(calls.zooms).toEqual([])
+	})
+
+	it('两指垂直于初始连线张开也识别为捏合', () => {
+		const { calls, gestures } = fixture()
+		gestures.down(1, 100, 100, 0)
+		gestures.down(2, 200, 100, 0)
+		gestures.move(1, 100, 80, 10)
+		gestures.move(2, 200, 120, 20)
+		gestures.up(1, 30)
+		gestures.up(2, 30)
+
+		expect(calls.zooms).toHaveLength(1)
+		expect(calls.zooms[0]).toBeGreaterThan(0)
+		expect(calls.scrolls).toEqual([])
+		expect(calls.flings).toEqual([])
+	})
+
+	it('两指中只有一根移动超过宽限期后按滚动处理', () => {
+		const { calls, gestures } = fixture()
+		gestures.down(1, 100, 100, 0)
+		gestures.down(2, 200, 100, 0)
+		gestures.move(1, 130, 100, 90)
+		gestures.move(1, 150, 100, 180)
+		gestures.up(1, 200)
+		gestures.up(2, 200)
+
+		expect(calls.scrolls).toEqual([[25, 0]])
+		expect(calls.zooms).toEqual([])
+	})
+
+	it('两指按下后停顿再捏合仍识别为捏合', () => {
+		const { calls, gestures } = fixture()
+		gestures.down(1, 100, 100, 0)
+		gestures.down(2, 200, 100, 0)
+		gestures.move(1, 80, 100, 120)
+		gestures.move(2, 220, 100, 130)
+		gestures.up(1, 140)
+		gestures.up(2, 140)
+
+		expect(calls.zooms).toEqual([40])
+		expect(calls.scrolls).toEqual([])
+	})
+
+	it('双指先滚动再捏合不会中途切换成缩放', () => {
+		const { calls, gestures } = fixture()
+		gestures.down(1, 100, 100, 0)
+		gestures.down(2, 200, 100, 0)
+		gestures.move(1, 110, 100, 10)
+		gestures.move(2, 210, 100, 20)
+		gestures.move(1, 90, 100, 30)
+		gestures.move(2, 230, 100, 40)
+		gestures.up(1, 50)
+		gestures.up(2, 50)
+
+		expect(calls.scrolls).toEqual([
+			[10, 0],
+			[-10, 0],
+			[10, 0],
+		])
+		expect(calls.zooms).toEqual([])
 	})
 
 	it('快速双指松手上报惯性速度', () => {

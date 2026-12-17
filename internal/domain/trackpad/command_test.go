@@ -29,6 +29,32 @@ func TestValidateMoveAndScrollDeltas(t *testing.T) {
 	}
 }
 
+func TestValidateZoom(t *testing.T) {
+	if err := Validate(Command{Type: CommandZoom, DY: 4096}); err != nil {
+		t.Fatalf("zoom at the limit: %v", err)
+	}
+	if err := Validate(Command{Type: CommandZoom, DY: -4096}); err != nil {
+		t.Fatalf("negative zoom at the limit: %v", err)
+	}
+	for _, delta := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), 4097, -4097} {
+		if err := Validate(Command{Type: CommandZoom, DY: delta}); err == nil {
+			t.Errorf("zoom accepted delta %v", delta)
+		}
+	}
+	if err := Validate(Command{Type: CommandZoom, DY: 1, DX: 1}); err == nil {
+		t.Error("zoom accepted a horizontal delta")
+	}
+	if err := Validate(Command{Type: CommandZoom, DY: 1, Button: ButtonLeft}); err == nil {
+		t.Error("zoom accepted a button")
+	}
+	if err := Validate(Command{Type: CommandZoom, DY: 1, Text: "x"}); err == nil {
+		t.Error("zoom accepted text")
+	}
+	if err := Validate(Command{Type: CommandZoom, DY: 1, Key: "enter"}); err == nil {
+		t.Error("zoom accepted a key")
+	}
+}
+
 func TestValidateButtons(t *testing.T) {
 	for _, typ := range []CommandType{CommandClick, CommandDown, CommandUp} {
 		for _, button := range []Button{ButtonLeft, ButtonRight, ButtonMiddle} {
@@ -79,8 +105,11 @@ func TestValidateKey(t *testing.T) {
 	if err := Validate(Command{Type: CommandKey, Key: "enter"}); err != nil {
 		t.Fatalf("enter: %v", err)
 	}
+	if err := Validate(Command{Type: CommandKey, Key: "backspace"}); err != nil {
+		t.Fatalf("backspace: %v", err)
+	}
 	if err := Validate(Command{Type: CommandKey, Key: "escape"}); err == nil {
-		t.Fatal("accepted a key other than enter")
+		t.Fatal("accepted an unsupported key")
 	}
 	if err := Validate(Command{Type: CommandKey, Key: "enter", Text: "x"}); err == nil {
 		t.Fatal("key accepted text")

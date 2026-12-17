@@ -1,6 +1,7 @@
 export type GestureHandlers = {
 	onMove?: (dx: number, dy: number) => void
 	onScroll?: (dx: number, dy: number) => void
+	onZoom?: (dy: number) => void
 	onLeftClick?: () => void
 	onRightClick?: () => void
 	onDragStart?: () => void
@@ -32,6 +33,14 @@ const DEFAULT_OPTIONS: Required<GestureOptions> = {
 }
 
 const MAX_TRAIL = 64
+// 两根手指各自至少移动这么多像素后才判断是滚动还是捏合。
+const TWO_FINGER_MIN_MOVE = 4
+// 两指间距离变化明显大于质心位移时，才认作捏合。
+const PINCH_SPREAD_RATIO = 1.5
+// 第一根手指开始移动后，另一根超过这个时间仍没动，才按滚动处理。
+const ONE_FINGER_SCROLL_GRACE_MS = 80
+
+type TwoFingerMode = 'undecided' | 'scroll' | 'pinch'
 
 function nowMs(): number {
 	return globalThis.performance?.now?.() ?? Date.now()
@@ -39,8 +48,8 @@ function nowMs(): number {
 
 /**
  * 不依赖 DOM 的触摸板手势识别。
- * 单指移动；双指按质心滚动；轻点左右键；第二下按住滑动拖拽；
- * 快速双指松手给出惯性速度。
+ * 单指移动；双指按质心滚动或按间距捏合；轻点左右键；
+ * 第二下按住滑动拖拽；快速双指松手给出惯性速度。
  */
 export class TrackpadGestures {
 	private readonly handlers: GestureHandlers
@@ -57,8 +66,15 @@ export class TrackpadGestures {
 	private pendingMoveY = 0
 	private pendingScrollX = 0
 	private pendingScrollY = 0
+	private pendingZoom = 0
 	private lastCentroid: Point | null = null
 	private centroidTrail: Sample[] = []
+	private twoFingerMode: TwoFingerMode = 'undecided'
+	private twoFingerOrigins = new Map<number, Point>()
+	private twoFingerStartCentroid: Point | null = null
+	private twoFingerStartSpread = 0
+	private lastSpread = 0
+	private twoFingerFirstMoveAt: number | null = null
 	private tapStartX = 0
 	private tapStartY = 0
 	private secondTap = false
@@ -105,7 +121,17 @@ export class TrackpadGestures {
 			this.pendingMoveY = 0
 			this.pendingScrollX = 0
 			this.pendingScrollY = 0
+			this.pendingZoom = 0
 			this.lastCentroid = this.centroid()
+			this.twoFingerMode = 'undecided'
+			this.twoFingerOrigins.clear()
+			for (const [pointerId, point] of this.pointers) {
+				this.twoFingerOrigins.set(pointerId, { x: point.x, y: point.y })
+			}
+			this.twoFingerStartCentroid = this.lastCentroid
+			this.twoFingerStartSpread = this.spread()
+			this.lastSpread = this.twoFingerStartSpread
+			this.twoFingerFirstMoveAt = null
 			this.centroidTrail = [
 				{
 					t: now,
@@ -157,16 +183,32 @@ export class TrackpadGestures {
 		if (this.maxPointers === 2 && this.pointers.size === 2) {
 			const next = this.centroid()
 			if (this.lastCentroid) {
-				this.pendingScrollX += next.x - this.lastCentroid.x
-				this.pendingScrollY += next.y - this.lastCentroid.y
+				if (this.twoFingerMode !== 'pinch') {
+					this.pendingScrollX += next.x - this.lastCentroid.x
+					this.pendingScrollY += next.y - this.lastCentroid.y
+				}
 			}
 			this.lastCentroid = next
+			const spread = this.spread()
+			if (this.twoFingerMode !== 'scroll') {
+				this.pendingZoom += spread - this.lastSpread
+			}
+			this.lastSpread = spread
 			this.centroidTrail.push({ t: now, x: next.x, y: next.y })
 			if (this.centroidTrail.length > MAX_TRAIL) {
 				this.centroidTrail.shift()
 			}
-			if (this.motionRevealed) {
+			if (this.twoFingerMode === 'undecided') {
+				this.classifyTwoFinger(now)
+			}
+			if (this.twoFingerMode === 'scroll' && this.motionRevealed) {
 				this.emitScroll()
+			} else if (this.twoFingerMode === 'pinch') {
+				this.pendingScrollX = 0
+				this.pendingScrollY = 0
+				if (this.motionRevealed) {
+					this.emitZoom()
+				}
 			}
 		}
 	}
@@ -239,6 +281,7 @@ export class TrackpadGestures {
 			this.cancelled ||
 			this.maxPointers !== 2 ||
 			this.downCount !== 2 ||
+			this.twoFingerMode !== 'scroll' ||
 			!this.motionRevealed ||
 			this.centroidTrail.length < 2
 		) {
@@ -295,6 +338,90 @@ export class TrackpadGestures {
 		return { x: x / count, y: y / count }
 	}
 
+	private spread(): number {
+		if (this.pointers.size !== 2) {
+			return 0
+		}
+		const [first, second] = this.pointers.values()
+		return Math.hypot(first.x - second.x, first.y - second.y)
+	}
+
+	private classifyTwoFinger(now: number): void {
+		if (
+			this.twoFingerMode !== 'undecided' ||
+			!this.motionRevealed ||
+			this.pointers.size !== 2 ||
+			this.twoFingerOrigins.size !== 2 ||
+			this.twoFingerStartCentroid === null
+		) {
+			return
+		}
+		if (this.twoFingerFirstMoveAt === null) {
+			this.twoFingerFirstMoveAt = now
+		}
+		let bothMoved = true
+		for (const [id, origin] of this.twoFingerOrigins) {
+			const pointer = this.pointers.get(id)
+			if (
+				!pointer ||
+				Math.hypot(pointer.x - origin.x, pointer.y - origin.y) <
+					TWO_FINGER_MIN_MOVE
+			) {
+				bothMoved = false
+				break
+			}
+		}
+		if (!bothMoved) {
+			if (now - this.twoFingerFirstMoveAt >= ONE_FINGER_SCROLL_GRACE_MS) {
+				this.twoFingerMode = 'scroll'
+				this.pendingZoom = 0
+			}
+			return
+		}
+		const origins = [...this.twoFingerOrigins.entries()]
+		const first = this.pointers.get(origins[0][0])
+		const second = this.pointers.get(origins[1][0])
+		if (!first || !second) {
+			return
+		}
+		const firstDeltaX = first.x - origins[0][1].x
+		const firstDeltaY = first.y - origins[0][1].y
+		const secondDeltaX = second.x - origins[1][1].x
+		const secondDeltaY = second.y - origins[1][1].y
+		const relativeX = secondDeltaX - firstDeltaX
+		const relativeY = secondDeltaY - firstDeltaY
+		const relativeLength = Math.hypot(relativeX, relativeY)
+		if (relativeLength > 0) {
+			const radialFirst =
+				(firstDeltaX * relativeX + firstDeltaY * relativeY) / relativeLength
+			const radialSecond =
+				(secondDeltaX * relativeX + secondDeltaY * relativeY) / relativeLength
+			const radialThreshold = TWO_FINGER_MIN_MOVE / 2
+			const opposing =
+				(radialFirst >= radialThreshold && radialSecond <= -radialThreshold) ||
+				(radialFirst <= -radialThreshold && radialSecond >= radialThreshold)
+			if (!opposing) {
+				this.twoFingerMode = 'scroll'
+				this.pendingZoom = 0
+				return
+			}
+		}
+		const current = this.centroid()
+		const centroidMoved = Math.hypot(
+			current.x - this.twoFingerStartCentroid.x,
+			current.y - this.twoFingerStartCentroid.y,
+		)
+		const spreadChanged = Math.abs(this.spread() - this.twoFingerStartSpread)
+		if (spreadChanged > centroidMoved * PINCH_SPREAD_RATIO) {
+			this.twoFingerMode = 'pinch'
+			this.pendingScrollX = 0
+			this.pendingScrollY = 0
+		} else {
+			this.twoFingerMode = 'scroll'
+			this.pendingZoom = 0
+		}
+	}
+
 	private emitMove(): void {
 		if (this.pendingMoveX === 0 && this.pendingMoveY === 0) {
 			return
@@ -317,6 +444,15 @@ export class TrackpadGestures {
 		this.handlers.onScroll?.(dx, dy)
 	}
 
+	private emitZoom(): void {
+		if (this.pendingZoom === 0) {
+			return
+		}
+		const dy = this.pendingZoom
+		this.pendingZoom = 0
+		this.handlers.onZoom?.(dy)
+	}
+
 	private endDrag(): void {
 		if (!this.dragActive) {
 			return
@@ -337,8 +473,15 @@ export class TrackpadGestures {
 		this.pendingMoveY = 0
 		this.pendingScrollX = 0
 		this.pendingScrollY = 0
+		this.pendingZoom = 0
 		this.lastCentroid = null
 		this.centroidTrail = []
+		this.twoFingerMode = 'undecided'
+		this.twoFingerOrigins.clear()
+		this.twoFingerStartCentroid = null
+		this.twoFingerStartSpread = 0
+		this.lastSpread = 0
+		this.twoFingerFirstMoveAt = null
 		this.tapStartX = 0
 		this.tapStartY = 0
 		this.secondTap = false

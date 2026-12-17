@@ -105,11 +105,15 @@ func trackpadSocketHandler(deps Deps) gin.HandlerFunc {
 		conn.SetReadLimit(trackpadReadLimit)
 		socket := newTrackpadSocket(conn)
 
-		sessionID, err := deps.Trackpad.Join(socket)
+		sessionID, err := deps.Trackpad.Join(socket, c.Query("takeover") == "1")
 		if err != nil {
 			if errors.Is(err, trackpad.ErrNotRunning) {
 				_ = sendTrackpadError(socket, "trackpad_permission_required", "需要辅助功能权限")
 				socket.Close(trackpad.ClosePermission, "permission required")
+				return
+			}
+			if errors.Is(err, trackpad.ErrControlled) {
+				socket.Close(trackpad.CloseControlled, "controlled by another device")
 				return
 			}
 			slog.Warn("trackpad session join failed", "err", err)
@@ -147,7 +151,7 @@ func readTrackpadMessages(svc *trackpad.Service, conn *websocket.Conn, socket *t
 		}
 		if typ != websocket.MessageText {
 			if sendTrackpadError(socket, "trackpad_bad_message", "只接受文本消息") {
-				socket.Close(int(websocket.StatusUnsupportedData), "text messages only")
+				continue
 			}
 			return
 		}
@@ -155,14 +159,14 @@ func readTrackpadMessages(svc *trackpad.Service, conn *websocket.Conn, socket *t
 		frame, err := decodeTrackpadFrame(data)
 		if err != nil {
 			if sendTrackpadError(socket, "trackpad_bad_message", "消息格式不对") {
-				socket.Close(int(websocket.StatusPolicyViolation), "invalid message")
+				continue
 			}
 			return
 		}
 		if frame.Type == "ping" {
 			if frame.hasInputFields() {
 				if sendTrackpadError(socket, "trackpad_bad_message", "ping 不接受其他字段") {
-					socket.Close(int(websocket.StatusPolicyViolation), "invalid message")
+					continue
 				}
 				return
 			}
@@ -175,7 +179,7 @@ func readTrackpadMessages(svc *trackpad.Service, conn *websocket.Conn, socket *t
 		command := frame.command()
 		if err := domaintrackpad.Validate(command); err != nil {
 			if sendTrackpadError(socket, "trackpad_bad_message", "消息格式不对") {
-				socket.Close(int(websocket.StatusPolicyViolation), "invalid message")
+				continue
 			}
 			return
 		}

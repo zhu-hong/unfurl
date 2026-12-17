@@ -4,9 +4,11 @@
 
 2026-12-13 更新：聊天页已接上（见 `2026-12-13-chat-ui-design.md`）。客户端消息改为写入 store、本次运行保留最近 200 条，连接模块不再保留订阅器；传输层和协议未变。
 
+2026-12-18 更新：WebSocket 路径统一为 `/api/chat/ws`，与触摸板端点保持同一风格。
+
 ## 意图
 
-给 Unfurl 加一个局域网文本消息的传输层：同一网段的设备连 `ws://<本机IP>:12138/api/ws`，进同一个房间互发文本。这一版做后端、前端连接模块和右下角连接状态点，聊天页面以后再接。
+给 Unfurl 加一个局域网文本消息的传输层：同一网段的设备连 `ws://<本机IP>:12138/api/chat/ws`，进同一个房间互发文本。这一版做后端、前端连接模块和右下角连接状态点，聊天页面以后再接。
 
 ## 目标
 
@@ -40,7 +42,7 @@
 
 ### 传输
 
-- 端点：`GET /api/ws?id=<ID>&name=<昵称>`，挂在 `api/ws.go`，由 `registerChatRoutes` 注册。
+- 端点：`GET /api/chat/ws?id=<ID>&name=<昵称>`，挂在 `api/ws.go`，由 `registerChatRoutes` 注册。
 - `id` 是身份，由前端生成并缓存：`8..64` 位，只允许字母、数字和 `-`，不合法返回 400。服务端不生成、不替换，身份只认前端给的这个值。
 - `name` 是显示名：`1..24` 个字符（按 rune 计），首尾空白裁掉后为空则拒绝。
 - `Accept` 用 `InsecureSkipVerify: true`。原因：Wails 窗口的 origin 与请求 Host 不同源（macOS 是 `wails://`，Windows 是 `http://wails.localhost`），白名单会在版本或平台变化时静默 403；现有 CORS 已是 `*`，信任模型没变。注释里写明这个取舍。
@@ -123,7 +125,7 @@ export function createChat(options: {
 }): { send: (text: string) => boolean; rename: (name: string) => void; close: () => void }
 ```
 
-- URL：`API_BASE.replace(/^http/, 'ws')`，拼 `/api/ws`，`id` 和 `name` 都 `encodeURIComponent`。`API_BASE` 已经区分 Wails 回环与浏览器 `location.origin`，不要另写。
+- URL：`API_BASE.replace(/^http/, 'ws')`，拼 `/api/chat/ws`，`id` 和 `name` 都 `encodeURIComponent`。`API_BASE` 已经区分 Wails 回环与浏览器 `location.origin`，不要另写。
 - `id` 用 `nanoid` 的自定义字母表生成 12 位小写字母数字，存在 `localStorage` 的 `user:id`，跨会话稳定。不用 `crypto.randomUUID()`：局域网用 `http://<IP>:12138` 打开时不是安全上下文，那个 API 不存在。
 - 默认昵称 `设备-` 加 ID 前 4 位，存在 `user:name`；昵称在设置里改，`rename` 帧只改显示名，ID 不变。
 - `rename(name)`：更新本地记录，连接打开时发 `rename` 帧；没连上只改本地，下次建连用新名字。
@@ -152,7 +154,7 @@ export function createChat(options: {
 
 ## 协议文档
 
-`/api/ws` 成功时是 101，既不是 2xx 也不是错误信封，是现有响应协议里的第三类响应。在 `docs/superpowers/specs/2026-12-05-api-response-protocol-design.md` 加一小节「WebSocket 升级例外」，并在 `AGENTS.md` 的响应协议段落补一句，免得以后有人把 101 当成违规改掉。
+`/api/chat/ws` 成功时是 101，既不是 2xx 也不是错误信封，是现有响应协议里的第三类响应。在 `docs/superpowers/specs/2026-12-05-api-response-protocol-design.md` 加一小节「WebSocket 升级例外」，并在 `AGENTS.md` 的响应协议段落补一句，免得以后有人把 101 当成违规改掉。
 
 ## 测试
 
@@ -164,7 +166,7 @@ export function createChat(options: {
 
 ## 验收
 
-- 两个终端用 wscat 连 `ws://127.0.0.1:12138/api/ws?id=<uuid>&name=a`，互发消息两边都收到，成员列表变化正确。
+- 两个终端用 wscat 连 `ws://127.0.0.1:12138/api/chat/ws?id=<uuid>&name=a`，互发消息两边都收到，成员列表变化正确。
 - 同一 ID 再开一个连接，旧连接收到 4002 关闭，成员表仍是一条。
 - 服务退出时所有客户端收到正常关闭，不是 TCP 直接断。
 - 现有工具的路由、接口、协议测试全部保持通过；前端 typecheck 和 format 通过。
