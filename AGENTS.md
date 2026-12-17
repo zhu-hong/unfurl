@@ -76,7 +76,7 @@ wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CG
 
 ## 平台
 
-macOS 最低版本 13.0。
+macOS 最低版本 26.0。
 
 同时要跑在三种环境：Windows 的 Wails 窗口（WebView2）、macOS 的 Wails 窗口（WKWebView）、普通浏览器打开的页面。
 
