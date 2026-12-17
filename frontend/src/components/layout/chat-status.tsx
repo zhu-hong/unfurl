@@ -21,7 +21,7 @@ const STATE_LABEL = {
 } as const
 
 // ChatStatus 是右下角的连接指示灯：正常绿点、断开红点、连接中灰点，
-// 不写字；状态、成员和重试都收在点开的面板里。
+// 重连中圆点和外圈带脉冲；不写字，状态、成员和重试都收在点开的面板里。
 export function ChatStatus() {
 	const state = useChatStore((s) => s.state)
 	const members = useChatStore((s) => s.members)
@@ -40,7 +40,7 @@ export function ChatStatus() {
 					: 'bg-muted-foreground'
 
 	return (
-		<div className="fixed right-3 bottom-3 z-40">
+		<div className="fixed right-1.5 bottom-1.5 z-40">
 			<Popover>
 				<PopoverTrigger
 					render={
@@ -48,7 +48,19 @@ export function ChatStatus() {
 					}
 					aria-label={`聊天连接：${STATE_LABEL[state]}`}
 				>
-					<span className={cn('size-2 rounded-full', dot)} aria-hidden="true" />
+					<span className="relative flex size-2" aria-hidden="true">
+						{state === 'reconnecting' && (
+							<span className="absolute inset-0 animate-ping rounded-full bg-status-warning opacity-75 motion-reduce:animate-none" />
+						)}
+						<span
+							className={cn(
+								'relative size-2 rounded-full',
+								dot,
+								state === 'reconnecting' &&
+									'animate-pulse motion-reduce:animate-none',
+							)}
+						/>
+					</span>
 				</PopoverTrigger>
 				<PopoverContent side="top" align="end" className="w-64 gap-3">
 					<PopoverHeader>
