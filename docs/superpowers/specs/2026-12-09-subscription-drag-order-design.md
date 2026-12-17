@@ -48,7 +48,6 @@ PUT /api/bf/subscriptions/order   {"ids":["sub_a","sub_b"]}
 
 - `go test ./...` 全绿；`pnpm typecheck`、`pnpm format`、`pnpm build` 通过；`wails3 package` 和 Windows 构建通过。
 - 真实浏览器验证过：拖动排序并落盘、从标题拖动不跳转、键盘在嵌套按钮上不被吞、排序失败回滚、重启顺序保留、空列表和单卡正常。
-- 已知遗留：macOS 构建有一条链接器警告（Go 1.27.4 的工具链对象按 macOS 13.0 构建，项目部署目标是 12.0），与本次功能无关。
 
 ## 实现位置
 

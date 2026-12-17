@@ -165,7 +165,7 @@ type Conn interface {
 
 - Go：`go test ./...`、`go test -race ./internal/domain/trackpad ./internal/usecase/trackpad ./api`、`go vet ./...` 通过。领域校验、Unicode 分块、显示器裁剪、权限门禁、单控制器、按键释放、WS 帧校验、确认帧和关闭码都有自动化覆盖。
 - 前端：`pnpm format`、`pnpm typecheck`、`pnpm test`（82 个用例）、`pnpm build` 通过。手势、惯性、设置、帧解析和连接状态机有纯逻辑单测。
-- 构建：`wails3 build GOOS=windows GOARCH=amd64` 通过，`wails3 package` 生成 `bin/unfurl.app`。Go 1.27.5 下 macOS 打包仍有一条 `go.o` 以 macOS 13.0 构建、链接目标为 12.0 的警告；它来自工具链最低版本而不是本次代码。要清零需把 `build/darwin` 的最低版本提高到 13.0，或使用支持 macOS 12 的 Go 工具链，这属于兼容性取舍。
+- 构建：`wails3 build GOOS=windows GOARCH=amd64` 通过，`wails3 package` 生成 `bin/unfurl.app`；macOS 最低版本为 13.0，Go 工具链链接目标与产物一致，不再有版本不一致的链接警告。
 - 实机：在带 MCP 的 dev 构建里点击侧栏「触摸板」直接进入触控面，页面只建立一条 WS 连接；设置、键盘、滑动、轻点和惯性命令的界面通路通过页面内假 WS 检查，避免在另一个控制器已连接时抢占控制；未授权提示、授权成功和前往触摸板链接通过模拟 check 响应验证。另外确认了顶部悬浮控制条、全屏页四边 `p-2` 内边距和紧凑密度下的开关尺寸。
 - 未单独完成：真实未授权实例上点击 Wails「前往授权」打开系统设置、在系统设置里授权后再点「我已授权」、真实跨 App 输入、多显示器实机注入和退出释放。这些路径分别由平台代码、协议测试、替身注入器测试覆盖，但需要在真实未授权权限状态下补一次手工确认。
 
