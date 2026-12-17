@@ -9,7 +9,8 @@ import "github.com/wailsapp/wails/v3/pkg/application"
 // Edit（撤销、复制粘贴等原生编辑动作）、View（缩放、全屏）和 Window。
 //
 // 菜单项用 Wails 的角色实现，快捷键和响应链都交给 AppKit，不自己转发。
-// Reload 和开发者工具只出现在 dev 构建里（见 menu_darwin_dev.go）。
+// Reload 在正式构建里也保留；Force Reload 和开发者工具只出现在 dev 构建里
+// （见 menu_darwin_dev.go）。
 func Setup(app *application.App) {
 	menu := app.Menu.New()
 	menu.AddRole(application.AppMenu)
@@ -17,6 +18,7 @@ func Setup(app *application.App) {
 	menu.AddRole(application.EditMenu)
 
 	viewMenu := menu.AddSubmenu("View")
+	viewMenu.AddRole(application.Reload)
 	addDevelopmentItems(viewMenu)
 	viewMenu.AddRole(application.ResetZoom)
 	viewMenu.AddRole(application.ZoomIn)
