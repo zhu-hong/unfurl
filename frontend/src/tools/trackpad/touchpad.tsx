@@ -1,5 +1,12 @@
 import { cn } from 'cn'
-import { CircleAlert, Keyboard, Loader2, Settings2 } from 'lucide-react'
+import {
+	CircleAlert,
+	Keyboard,
+	Loader2,
+	Maximize2,
+	Minimize2,
+	Settings2,
+} from 'lucide-react'
 import {
 	type PointerEvent as ReactPointerEvent,
 	useEffect,
@@ -23,6 +30,7 @@ import {
 	type TrackpadSettings,
 } from './settings'
 import { SettingsSheet } from './settings-sheet'
+import { useTouchpadFullscreen } from './use-fullscreen'
 import { useTrackpadConnection } from './use-trackpad-connection'
 
 type TouchpadProps = {
@@ -50,6 +58,7 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 	const [keyboardOpen, setKeyboardOpen] = useState(false)
 	const [rechecking, setRechecking] = useState(false)
 	const [recheckError, setRecheckError] = useState<string>()
+	const { fullscreen, toggleFullscreen } = useTouchpadFullscreen()
 
 	const padRef = useRef<HTMLDivElement>(null)
 	const connectionRef = useRef<TrackpadConnection | null>(null)
@@ -391,6 +400,10 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 	}, [snapshot.state])
 
 	useEffect(() => {
+		resetInput()
+	}, [fullscreen])
+
+	useEffect(() => {
 		const handleBlur = () => resetInput()
 		const handleVisibility = () => {
 			if (document.hidden) {
@@ -455,7 +468,12 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 		errorCode === 'trackpad_input_failed'
 
 	return (
-		<div className="relative h-full min-h-0">
+		<div
+			className={cn(
+				'h-full min-h-0',
+				fullscreen ? 'fixed inset-0 z-40 bg-background p-2' : 'relative',
+			)}
+		>
 			<div className="relative h-full min-h-0">
 				<div
 					ref={padRef}
@@ -563,6 +581,22 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 							}}
 						>
 							<Settings2 data-icon="inline-start" />
+						</Button>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-sm"
+							aria-label={fullscreen ? '退出全屏' : '全屏'}
+							onClick={() => {
+								resetInput()
+								toggleFullscreen()
+							}}
+						>
+							{fullscreen ? (
+								<Minimize2 data-icon="inline-start" />
+							) : (
+								<Maximize2 data-icon="inline-start" />
+							)}
 						</Button>
 					</div>
 				</div>
