@@ -15,6 +15,7 @@ import {
 	useState,
 } from 'react'
 import { Button } from '@/components/ui/button'
+import { isWails } from '@/lib/platform'
 import { checkTrackpadPermission, trackpadWebSocketURL } from './api'
 import type { TrackpadConnection } from './connection'
 import {
@@ -22,6 +23,7 @@ import {
 	ScrollMomentum,
 	TrackpadGestures,
 } from './gestures'
+import GlowCursor from './glow-cursor'
 import { KeyboardSheet } from './keyboard-sheet'
 import {
 	loadTrackpadSettings,
@@ -31,6 +33,7 @@ import {
 } from './settings'
 import { SettingsSheet } from './settings-sheet'
 import { useTouchpadFullscreen } from './use-fullscreen'
+import { useGlowPalette } from './use-glow-palette'
 import { useTrackpadConnection } from './use-trackpad-connection'
 
 type TouchpadProps = {
@@ -59,6 +62,7 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 	const [rechecking, setRechecking] = useState(false)
 	const [recheckError, setRecheckError] = useState<string>()
 	const { fullscreen, toggleFullscreen } = useTouchpadFullscreen()
+	const glowPalette = useGlowPalette()
 
 	const padRef = useRef<HTMLDivElement>(null)
 	const connectionRef = useRef<TrackpadConnection | null>(null)
@@ -480,14 +484,28 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 					data-slot="trackpad-pad"
 					role="group"
 					aria-label="触控区域"
-					className="h-full w-full touch-none overflow-hidden overscroll-contain rounded-xl border border-border bg-muted/30 select-none"
+					className="relative isolate h-full w-full touch-none overflow-hidden overscroll-contain rounded-xl border border-border bg-muted/30 select-none"
 					onPointerDown={onPointerDown}
 					onPointerMove={onPointerMove}
 					onPointerUp={(event) => finishPadPointer(event, false)}
 					onPointerCancel={(event) => finishPadPointer(event, true)}
 					onLostPointerCapture={(event) => finishPadPointer(event, true)}
 					onContextMenu={(event) => event.preventDefault()}
-				/>
+				>
+					{snapshot.state === 'open' && (
+						<div
+							className="pointer-events-none absolute inset-0 z-0"
+							aria-hidden="true"
+						>
+							<GlowCursor
+								className="pointer-events-none"
+								color={glowPalette.color}
+								theme={glowPalette.theme}
+								quality={isWails ? 'high' : 'medium'}
+							/>
+						</div>
+					)}
+				</div>
 				{snapshot.state !== 'open' && (
 					<div className="absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-xl bg-background/80 p-6 text-center backdrop-blur-sm">
 						{snapshot.state === 'closed' ? (
