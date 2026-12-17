@@ -18,7 +18,8 @@ import {
 } from '@/components/ui/sidebar'
 import { openExternal } from '@/lib/open-external'
 import { isWailsMac } from '@/lib/platform'
-import { toolGroups, tools } from '@/tools/registry'
+import { useCapabilities } from '@/lib/use-capabilities'
+import { toolGroupsFor, visibleTools } from '@/tools/registry'
 
 type AppSidebarProps = {
 	onOpenSettings: (sectionId?: string) => void
@@ -30,6 +31,9 @@ export function AppSidebar({ onOpenSettings, onResizeStart }: AppSidebarProps) {
 		select: (state) => state.location.pathname,
 	})
 	const { isMobile, setOpenMobile } = useSidebar()
+	const capabilities = useCapabilities()
+	const tools = visibleTools(capabilities)
+	const toolGroups = toolGroupsFor(tools)
 
 	return (
 		<Sidebar collapsible="offcanvas">

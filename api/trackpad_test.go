@@ -1,0 +1,415 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"local/unfurl/internal/usecase/trackpad"
+)
+
+type stubTrackpadInput struct {
+	supported bool
+	trusted   bool
+
+	mu       sync.Mutex
+	moves    [][2]int
+	scrolls  [][2]int
+	clicks   []string
+	downs    []string
+	ups      []string
+	keys     []string
+	textRuns int
+}
+
+type stubTrackpadCalls struct {
+	moves    [][2]int
+	scrolls  [][2]int
+	clicks   []string
+	downs    []string
+	ups      []string
+	keys     []string
+	textRuns int
+}
+
+func (s *stubTrackpadInput) Supported() bool { return s.supported }
+func (s *stubTrackpadInput) Trusted() bool   { return s.trusted }
+func (s *stubTrackpadInput) OpenAccessibilitySettings() error {
+	return nil
+}
+
+func (s *stubTrackpadInput) MoveRelative(dx, dy int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.moves = append(s.moves, [2]int{dx, dy})
+	return nil
+}
+
+func (s *stubTrackpadInput) Scroll(dx, dy int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.scrolls = append(s.scrolls, [2]int{dx, dy})
+	return nil
+}
+
+func (s *stubTrackpadInput) Click(button string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.clicks = append(s.clicks, button)
+	return nil
+}
+
+func (s *stubTrackpadInput) MouseDown(button string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.downs = append(s.downs, button)
+	return nil
+}
+
+func (s *stubTrackpadInput) MouseUp(button string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ups = append(s.ups, button)
+	return nil
+}
+
+func (s *stubTrackpadInput) TypeText([][]uint16) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.textRuns++
+	return nil
+}
+
+func (s *stubTrackpadInput) KeyTap(key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keys = append(s.keys, key)
+	return nil
+}
+
+func (s *stubTrackpadInput) calls() stubTrackpadCalls {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return stubTrackpadCalls{
+		moves:    append([][2]int(nil), s.moves...),
+		scrolls:  append([][2]int(nil), s.scrolls...),
+		clicks:   append([]string(nil), s.clicks...),
+		downs:    append([]string(nil), s.downs...),
+		ups:      append([]string(nil), s.ups...),
+		keys:     append([]string(nil), s.keys...),
+		textRuns: s.textRuns,
+	}
+}
+
+func newTestTrackpadService(input *stubTrackpadInput) *trackpad.Service {
+	svc := trackpad.New(input)
+	if _, err := svc.Refresh(); err != nil {
+		panic(err)
+	}
+	return svc
+}
+
+func newTrackpadServer(t *testing.T, input *stubTrackpadInput) (*httptest.Server, *trackpad.Service) {
+	t.Helper()
+	svc := newTestTrackpadService(input)
+	server := httptest.NewServer(NewRouter(http.NotFoundHandler(), Deps{Trackpad: svc}))
+	t.Cleanup(server.Close)
+	return server, svc
+}
+
+func dialTrackpad(t *testing.T, server *httptest.Server, opts *websocket.DialOptions) *websocket.Conn {
+	t.Helper()
+	url := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/trackpad/ws"
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, url, opts)
+	if err != nil {
+		t.Fatalf("dial %s: %v", url, err)
+	}
+	t.Cleanup(func() { conn.CloseNow() })
+	return conn
+}
+
+func TestTrackpadCheckEndpointRefreshesPermission(t *testing.T) {
+	input := &stubTrackpadInput{supported: true, trusted: false}
+	svc := trackpad.New(input)
+	engine := NewRouter(http.NotFoundHandler(), Deps{Trackpad: svc})
+
+	check := func() trackpadStatusDTO {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/trackpad/check", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("check status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+		var body trackpadStatusDTO
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode check: %v", err)
+		}
+		return body
+	}
+
+	if got := check(); !got.Supported || got.Trusted || got.Running {
+		t.Fatalf("untrusted check = %+v", got)
+	}
+	input.trusted = true
+	if got := check(); !got.Supported || !got.Trusted || !got.Running {
+		t.Fatalf("trusted check = %+v", got)
+	}
+	input.trusted = false
+	if got := check(); got.Trusted || got.Running {
+		t.Fatalf("revoked check = %+v", got)
+	}
+
+	input.supported = false
+	input.trusted = true
+	if got := check(); got.Supported || got.Trusted || got.Running {
+		t.Fatalf("unsupported check = %+v", got)
+	}
+}
+
+func TestCapabilityEndpointReportsTrackpadSupport(t *testing.T) {
+	engine := NewRouter(http.NotFoundHandler(), Deps{
+		Trackpad: trackpad.New(&stubTrackpadInput{supported: true, trusted: false}),
+	})
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/capabilities", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var body capabilitiesDTO
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !body.Trackpad {
+		t.Fatal("trackpad capability = false, want true")
+	}
+
+	engine = NewRouter(http.NotFoundHandler(), Deps{
+		Trackpad: trackpad.New(&stubTrackpadInput{supported: false}),
+	})
+	rec = httptest.NewRecorder()
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/capabilities", nil))
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode unsupported: %v", err)
+	}
+	if body.Trackpad {
+		t.Fatal("unsupported trackpad capability = true")
+	}
+}
+
+func TestTrackpadSocketRequiresPermission(t *testing.T) {
+	server, _ := newTrackpadServer(t, &stubTrackpadInput{supported: true, trusted: false})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/trackpad/ws", nil)
+	NewRouter(http.NotFoundHandler(), Deps{Trackpad: mustTrackpadService(t, false)}).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusForbidden)
+	}
+	if got := decodeError(t, rec).Code; got != CodeTrackpadPermissionRequired {
+		t.Fatalf("code = %q, want %q", got, CodeTrackpadPermissionRequired)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/api/trackpad/ws", nil)
+	if err == nil {
+		t.Fatal("websocket dial without permission succeeded")
+	}
+	if resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("dial response = %+v, err = %v", resp, err)
+	}
+}
+
+func mustTrackpadService(t *testing.T, trusted bool) *trackpad.Service {
+	t.Helper()
+	svc := trackpad.New(&stubTrackpadInput{supported: true, trusted: trusted})
+	if _, err := svc.Refresh(); err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	return svc
+}
+
+func TestTrackpadSocketRequiresUpgradeWhenRunning(t *testing.T) {
+	server, _ := newTrackpadServer(t, &stubTrackpadInput{supported: true, trusted: true})
+	resp, err := http.Get(server.URL + "/api/trackpad/ws")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusBadRequest)
+	}
+	var body errorResponse
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Error.Code != CodeBadRequest {
+		t.Fatalf("code = %q, want %q", body.Error.Code, CodeBadRequest)
+	}
+}
+
+func TestWebSocketOriginAllowed(t *testing.T) {
+	cases := []struct {
+		name   string
+		origin string
+		want   bool
+	}{
+		{"empty", "", true},
+		{"same host", "http://192.168.1.10:12138", true},
+		{"wails scheme", "wails://wails", true},
+		{"wails windows host", "http://wails.localhost", true},
+		{"loopback vite", "http://localhost:9245", true},
+		{"ipv6 loopback", "http://[::1]:9245", true},
+		{"other site", "http://evil.example", false},
+		{"null origin", "null", false},
+		{"malformed", "://", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "http://192.168.1.10:12138/api/trackpad/ws", nil)
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			if got := websocketOriginAllowed(req); got != tc.want {
+				t.Fatalf("origin %q allowed = %v, want %v", tc.origin, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTrackpadSocketRejectsForeignOrigin(t *testing.T) {
+	server, _ := newTrackpadServer(t, &stubTrackpadInput{supported: true, trusted: true})
+	req, err := http.NewRequest(http.MethodGet, server.URL+"/api/trackpad/ws", nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "websocket")
+	req.Header.Set("Sec-WebSocket-Version", "13")
+	req.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+	req.Header.Set("Origin", "http://evil.example")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusForbidden)
+	}
+	var body errorResponse
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Error.Code != CodeBadRequest {
+		t.Fatalf("code = %q, want %q", body.Error.Code, CodeBadRequest)
+	}
+}
+
+func TestTrackpadSocketProcessesInputAndAcks(t *testing.T) {
+	input := &stubTrackpadInput{supported: true, trusted: true}
+	server, _ := newTrackpadServer(t, input)
+	conn := dialTrackpad(t, server, nil)
+
+	writeFrame(t, conn, `{"type":"click","button":"left"}`)
+	writeFrame(t, conn, `{"type":"move","dx":1,"dy":2}`)
+	writeFrame(t, conn, `{"type":"scroll","dx":0,"dy":4}`)
+	writeFrame(t, conn, `{"type":"down","button":"left"}`)
+	writeFrame(t, conn, `{"type":"up","button":"left"}`)
+	writeFrame(t, conn, `{"type":"text","text":"你好"}`)
+	typed := readFrame[typedFrame](t, conn)
+	writeFrame(t, conn, `{"type":"key","key":"enter"}`)
+	keyed := readFrame[keyedFrame](t, conn)
+	writeFrame(t, conn, `{"type":"ping"}`)
+	pong := readFrame[pongFrame](t, conn)
+
+	if typed.Type != "typed" || typed.Chars != 2 {
+		t.Fatalf("typed = %+v, want 2 chars", typed)
+	}
+	if keyed.Type != "keyed" || keyed.Key != "enter" {
+		t.Fatalf("keyed = %+v", keyed)
+	}
+	if pong.Type != "pong" {
+		t.Fatalf("pong = %+v", pong)
+	}
+
+	got := input.calls()
+	if len(got.clicks) != 1 || got.clicks[0] != "left" {
+		t.Fatalf("clicks = %v", got.clicks)
+	}
+	if len(got.moves) != 1 || got.moves[0] != [2]int{1, 2} {
+		t.Fatalf("moves = %v", got.moves)
+	}
+	if len(got.scrolls) != 1 || got.scrolls[0] != [2]int{0, 4} {
+		t.Fatalf("scrolls = %v", got.scrolls)
+	}
+	if len(got.downs) != 1 || got.downs[0] != "left" || len(got.ups) != 1 || got.ups[0] != "left" {
+		t.Fatalf("downs=%v ups=%v", got.downs, got.ups)
+	}
+	if len(got.keys) != 1 || got.keys[0] != "enter" {
+		t.Fatalf("keys = %v", got.keys)
+	}
+	if got.textRuns != 1 {
+		t.Fatalf("text runs = %d, want 1", got.textRuns)
+	}
+}
+
+func TestTrackpadSocketRejectsBadFrame(t *testing.T) {
+	server, _ := newTrackpadServer(t, &stubTrackpadInput{supported: true, trusted: true})
+	conn := dialTrackpad(t, server, nil)
+	writeFrame(t, conn, `{"type":"key","key":"escape"}`)
+
+	errFrame := readFrame[errorFrame](t, conn)
+	if errFrame.Type != "error" || errFrame.Code != "trackpad_bad_message" {
+		t.Fatalf("error frame = %+v", errFrame)
+	}
+	if code := readCloseCode(t, conn); code != websocket.StatusPolicyViolation {
+		t.Fatalf("close code = %d, want %d", code, websocket.StatusPolicyViolation)
+	}
+}
+
+func TestTrackpadSocketReplacementClosesOld(t *testing.T) {
+	server, _ := newTrackpadServer(t, &stubTrackpadInput{supported: true, trusted: true})
+	old := dialTrackpad(t, server, nil)
+	_ = dialTrackpad(t, server, nil)
+
+	if code := readCloseCode(t, old); int(code) != trackpad.CloseReplaced {
+		t.Fatalf("old close code = %d, want %d", code, trackpad.CloseReplaced)
+	}
+}
+
+func TestTrackpadSocketPermissionRevoked(t *testing.T) {
+	input := &stubTrackpadInput{supported: true, trusted: true}
+	server, svc := newTrackpadServer(t, input)
+	conn := dialTrackpad(t, server, nil)
+	writeFrame(t, conn, `{"type":"down","button":"left"}`)
+	writeFrame(t, conn, `{"type":"ping"}`)
+	readFrame[pongFrame](t, conn)
+
+	input.trusted = false
+	status, err := svc.Refresh()
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if status.Running {
+		t.Fatalf("status = %+v, want stopped", status)
+	}
+	if code := readCloseCode(t, conn); int(code) != trackpad.ClosePermission {
+		t.Fatalf("close code = %d, want %d", code, trackpad.ClosePermission)
+	}
+	got := input.calls()
+	if len(got.ups) != 1 || got.ups[0] != "left" {
+		t.Fatalf("released ups = %v, want [left]", got.ups)
+	}
+}

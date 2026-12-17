@@ -15,6 +15,7 @@ import (
 	"local/unfurl/internal/platform/appmenu"
 	"local/unfurl/internal/platform/devtools"
 	"local/unfurl/internal/platform/filesaver"
+	"local/unfurl/internal/platform/input"
 	"local/unfurl/internal/platform/player"
 	"local/unfurl/internal/platform/tray"
 	"local/unfurl/internal/repo/remotehttp"
@@ -24,6 +25,7 @@ import (
 	"local/unfurl/internal/usecase/adblock"
 	"local/unfurl/internal/usecase/chat"
 	"local/unfurl/internal/usecase/subscription"
+	"local/unfurl/internal/usecase/trackpad"
 )
 
 // Wails uses Go's `embed` package to embed the frontend files into the binary.
@@ -132,12 +134,21 @@ func main() {
 	// 聊天室是单进程内存房间：连接、成员和消息都不落盘，重启即空。
 	chatHub := chat.NewHub(20)
 
+	// 触摸板只在辅助功能权限检查通过后才运行；启动时不主动弹系统授权框。
+	trackpadInput := input.New()
+	trackpadService := trackpad.New(trackpadInput)
+	if _, err := trackpadService.Refresh(); err != nil {
+		log.Printf("trackpad permission refresh failed: %v", err)
+	}
+	app.RegisterService(application.NewService(service.NewTrackpad(trackpadInput)))
+
 	// Start the HTTP service before the UI runs. Binding happens here rather
 	// than in a goroutine so a port conflict fails fast.
 	httpServer := server.New(httpAddr, api.NewRouter(assetHandler, api.Deps{
 		AdBlock:       adblockService,
 		Subscriptions: subscriptionService,
 		Chat:          chatHub,
+		Trackpad:      trackpadService,
 	}))
 	if err := httpServer.Start(); err != nil {
 		log.Fatalf("failed to start http server: %v", err)
@@ -149,6 +160,9 @@ func main() {
 	shutdownHTTP := func() {
 		// WebSocket 连接是 hijack 的，http.Server.Shutdown 既不等也不关。
 		// 先让 Hub 发关闭帧，留 100ms 给帧发出，再关 HTTP。
+		if err := trackpadService.Close(); err != nil {
+			log.Printf("failed to close trackpad service: %v", err)
+		}
 		chatHub.Close()
 		time.Sleep(100 * time.Millisecond)
 

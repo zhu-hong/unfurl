@@ -13,8 +13,8 @@ import { getTool, type Tool } from '@/tools/registry'
 
 export const Route = createFileRoute('/tools/$toolId')({ component: ToolPage })
 
-// 工具页做常驻切换：访问过的页面留在页面栈里，切走时由 Activity 藏起来而不是
-// 卸载。输入、解析结果和滚动位置都跟着 DOM 活着，只有 effect 会被暂停。
+// 工具页默认做常驻切换：访问过的页面留在页面栈里，切走时由 Activity 藏起来
+// 而不是卸载。keepAlive 为 false 的工具切走时不渲染，回来时重新挂载并检查状态。
 function ToolPage() {
 	const { toolId } = Route.useParams()
 	const [visited, setVisited] = useState<string[]>(() => {
@@ -44,6 +44,9 @@ function ToolPage() {
 			{visited.map((id) => {
 				const item = getTool(id)
 				if (!item || item.type !== 'internal') {
+					return null
+				}
+				if (item.keepAlive === false && id !== toolId) {
 					return null
 				}
 				return (
@@ -97,9 +100,10 @@ function ToolView({ tool, active }: ToolViewProps) {
 			onScroll={fill ? undefined : onScroll}
 		>
 			{fill ? (
-				<div className="mx-auto flex h-full max-w-2xl flex-col">
+				// 全屏工具页统一由外层留四边内边距，内容页自行管理内部滚动和间距。
+				<div className="mx-auto flex h-full max-w-2xl flex-col p-2">
 					{!tool.hideHeader && (
-						<div className="flex items-center gap-3 px-8 pt-8 pb-4">
+						<div className="flex items-center gap-3 pb-4">
 							<div className="flex size-9 items-center justify-center rounded-lg bg-muted">
 								<Icon className="size-4" />
 							</div>

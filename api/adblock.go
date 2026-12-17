@@ -10,6 +10,7 @@ import (
 	"local/unfurl/internal/usecase/adblock"
 	"local/unfurl/internal/usecase/chat"
 	"local/unfurl/internal/usecase/subscription"
+	"local/unfurl/internal/usecase/trackpad"
 )
 
 // Deps are the usecases the HTTP routes call. The composition root fills them.
@@ -17,6 +18,7 @@ type Deps struct {
 	AdBlock       *adblock.Service
 	Subscriptions *subscription.Service
 	Chat          *chat.Hub
+	Trackpad      *trackpad.Service
 }
 
 type statsDTO struct {

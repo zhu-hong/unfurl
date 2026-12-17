@@ -92,6 +92,7 @@ wails3 build GOOS=windows GOARCH=amd64  # bin/unfurl.exe，x86-64 便携版，CG
 - 失败：非 2xx + `{"error":{"code":"...","message":"..."}}`。code 形如 `<域>_<原因>`，发布后不改；message 只保证可展示，不保证稳定。
 - 例外：Content-Type 非 JSON 的端点（playlist、订阅下载）成功时不套信封，出错时仍返回 JSON 错误信封。
 - 例外：`GET /api/ws` 成功升级为 WebSocket（101）；缺 `Upgrade` 头、`id` 或 `name` 非法时返回 JSON 错误信封；升级后的错误走 WS 帧。
+- 例外：`GET /api/trackpad/ws` 成功升级为 WebSocket（101）；控制服务未运行返回 403 `trackpad_permission_required`，缺 `Upgrade` 或 Origin 不允许返回 JSON 错误信封；升级后的错误走 WS 帧。
 - 新增或修改 `/api` 路由，必须同步登记到 `api/protocol_test.go` 的 `apiEndpoints`，并跑 `go test ./api`。
 - 主应用前端不直接 fetch，一律走 `frontend/src/lib/http.ts` 的 `request<T>`；播放器独立页例外，它用 `lib/http-core.ts` 和 `player/playlist.ts` 自己的抓取。
 - 请求失败默认由 `request<T>` 弹 error toast 并抛出 `ApiError`；调用方要就地展示错误时，给 `request<T>` 传第三个参数 `{ silent: true }`，不要两处同时提示。其余调用方只 `await` 成功值。

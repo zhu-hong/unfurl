@@ -154,6 +154,23 @@ var apiEndpoints = []apiProbe{
 		path:   func(string) string { return "/api/ws?id=probe-client&name=probe" },
 		want:   "upgrade",
 	},
+	{
+		method:      http.MethodPost,
+		path:        func(string) string { return "/api/trackpad/check" },
+		want:        "json",
+		skipFailure: true,
+	},
+	{
+		method:      http.MethodGet,
+		path:        func(string) string { return "/api/capabilities" },
+		want:        "json",
+		skipFailure: true,
+	},
+	{
+		method: http.MethodGet,
+		path:   func(string) string { return "/api/trackpad/ws" },
+		want:   "upgrade",
+	},
 }
 
 // barePath strips the query so a probe can be turned into a malformed request.
@@ -319,6 +336,7 @@ var protocolCodes = []string{
 	CodeSubscriptionUpstream,
 	CodeSubscriptionInvalidPage,
 	CodeSubscriptionSaveFailed,
+	CodeTrackpadPermissionRequired,
 	CodeInternal,
 }
 
@@ -351,6 +369,9 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 		newMemoryStore(seedSubscription()),
 		&fakeSaver{err: errors.New("disk full")},
 	))
+	permissionEngine := NewRouter(http.NotFoundHandler(), Deps{
+		Trackpad: mustTrackpadService(t, false),
+	})
 
 	analyze := func(source string) *http.Request {
 		return httptest.NewRequest(http.MethodGet,
@@ -375,6 +396,7 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 		{CodeSubscriptionUpstream, subscriptionUpstreamEngine, httptest.NewRequest(http.MethodPost, "/api/bf/subscriptions", strings.NewReader(`{"url":"https://example.com/new"}`))},
 		{CodeSubscriptionInvalidPage, subscriptionInvalidEngine, httptest.NewRequest(http.MethodPost, "/api/bf/subscriptions", strings.NewReader(`{"url":"https://example.com/new"}`))},
 		{CodeSubscriptionSaveFailed, subscriptionSaveEngine, httptest.NewRequest(http.MethodPost, "/api/bf/subscriptions/probe/save", nil)},
+		{CodeTrackpadPermissionRequired, permissionEngine, httptest.NewRequest(http.MethodGet, "/api/trackpad/ws", nil)},
 	}
 
 	produced := map[string]bool{}

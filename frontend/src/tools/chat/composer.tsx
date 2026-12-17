@@ -70,7 +70,7 @@ export function Composer({ state, error, onSent, textareaRef }: ComposerProps) {
 	}
 
 	return (
-		<div className="flex flex-col gap-1 px-8 pb-8">
+		<div className="flex flex-col gap-1">
 			<div className="flex min-h-5 items-center justify-between gap-3 text-xs">
 				<div className="flex min-w-0 items-center gap-1.5">
 					{state === 'closed' ? (

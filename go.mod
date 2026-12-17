@@ -5,6 +5,7 @@ go 1.26.10
 require (
 	github.com/coder/websocket v1.8.16
 	github.com/gin-gonic/gin v1.12.0
+	github.com/rivo/uniseg v0.4.7
 	github.com/wailsapp/wails/v3 v3.1.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0

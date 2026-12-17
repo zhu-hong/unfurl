@@ -3,10 +3,16 @@ import {
 	type LucideIcon,
 	MessagesSquare,
 	Scissors,
+	Touchpad,
 	Tv,
 } from 'lucide-react'
 import { type ComponentType, lazy } from 'react'
 import { IPTV_ADMIN_URL } from '@/config/iptv'
+import {
+	type Capabilities,
+	type CapabilityKey,
+	capabilityAllows,
+} from '@/lib/capabilities'
 
 // Internal tools live in src/tools/<id>/ with their page, API client and
 // subcomponents. External tools only carry a URL. The registry holds just what
@@ -16,6 +22,8 @@ type ToolMetadata = {
 	name: string
 	group: string
 	icon: LucideIcon
+	// 平台专属工具依赖服务端能力；未知或 false 时入口不显示。
+	capability?: CapabilityKey
 }
 
 export type Tool =
@@ -25,6 +33,8 @@ export type Tool =
 			layout?: 'fill'
 			// 去掉工具页顶部的图标和标题，页面自己安排顶部。
 			hideHeader?: boolean
+			// 默认切走后保活；需要每次进入重新检查的页面设为 false。
+			keepAlive?: boolean
 			// Loaded on first visit, so the shell does not ship every tool up front.
 			component: ComponentType
 	  })
@@ -43,6 +53,18 @@ export const tools: Tool[] = [
 		layout: 'fill',
 		hideHeader: true,
 		component: lazy(() => import('./chat')),
+	},
+	{
+		type: 'internal',
+		id: 'trackpad',
+		name: '触摸板',
+		group: '近场',
+		icon: Touchpad,
+		capability: 'trackpad',
+		layout: 'fill',
+		hideHeader: true,
+		keepAlive: false,
+		component: lazy(() => import('./trackpad')),
 	},
 	{
 		type: 'internal',
@@ -70,7 +92,13 @@ export const tools: Tool[] = [
 	},
 ]
 
-export const toolGroups = [...new Set(tools.map((tool) => tool.group))]
+export function visibleTools(capabilities?: Capabilities): Tool[] {
+	return tools.filter((tool) => capabilityAllows(capabilities, tool.capability))
+}
+
+export function toolGroupsFor(list: Tool[]): string[] {
+	return [...new Set(list.map((tool) => tool.group))]
+}
 
 export function getTool(id: string): Tool | undefined {
 	return tools.find((tool) => tool.id === id)

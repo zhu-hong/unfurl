@@ -31,6 +31,7 @@ func newTestEngine(upstream *httptest.Server, launcher adblock.Launcher) *gin.En
 		AdBlock:       newTestService(remotehttp.New(upstream.Client()), launcher),
 		Subscriptions: newTestSubscriptionService(),
 		Chat:          chat.NewHub(20),
+		Trackpad:      newTestTrackpadService(&stubTrackpadInput{supported: true, trusted: true}),
 	})
 }
 

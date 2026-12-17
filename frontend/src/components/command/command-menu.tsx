@@ -9,7 +9,8 @@ import {
 	CommandList,
 } from '@/components/ui/command'
 import { openExternal } from '@/lib/open-external'
-import { toolGroups, tools } from '@/tools/registry'
+import { useCapabilities } from '@/lib/use-capabilities'
+import { toolGroupsFor, visibleTools } from '@/tools/registry'
 
 type CommandMenuProps = {
 	open: boolean
@@ -18,6 +19,9 @@ type CommandMenuProps = {
 
 export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
 	const navigate = useNavigate()
+	const capabilities = useCapabilities()
+	const tools = visibleTools(capabilities)
+	const toolGroups = toolGroupsFor(tools)
 
 	return (
 		<CommandDialog

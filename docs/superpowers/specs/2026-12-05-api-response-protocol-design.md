@@ -112,6 +112,8 @@ body 的 Content-Type 不是 `application/json` 的端点属于例外，目前�
 
 `GET /api/ws` 是第三种例外：成功时返回 101 Switching Protocols，既不是 2xx 也不是错误信封。握手阶段的失败中，缺 `Upgrade` 头、`id` 或 `name` 不合法返回 400 + 错误信封；`websocket.Accept` 自己拒掉的握手（缺 `Sec-WebSocket-Key` 等）由库写纯文本响应，不套信封；升级之后的错误走 WS 的 `error` 帧，不套 HTTP 协议。满员在升级后发 `chat_full` 帧再用 4001 关闭，因为浏览器的 WebSocket API 读不到握手响应的状态码。
 
+`GET /api/trackpad/ws` 是同类 WebSocket 例外，没有查询参数和令牌。服务未运行（辅助功能权限未授予）时在握手前返回 403 + `trackpad_permission_required`；缺 `Upgrade` 头返回 400 + `bad_request`；Origin 不在允许范围返回 403 + `bad_request`。升级后协议错误和注入错误分别通过 `trackpad_bad_message`、`trackpad_input_failed` 错误帧通知，再用 1008/1011 关闭；应用主动关闭使用 1001（退出）、4003（被新控制器接管）、4004（权限失效）。浏览器读不到握手响应状态码，触控页先调用 `POST /api/trackpad/check`，信任且运行时才连接。
+
 ### 4.5 路由层缺口
 
 `api/router.go` 当前只注册了 `gin.Recovery()`。要补三处，协议才不会在路由层漏。

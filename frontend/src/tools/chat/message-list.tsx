@@ -22,7 +22,7 @@ type MessageListProps = {
 
 export function MessageList({ items, selfId }: MessageListProps) {
 	return (
-		<div className="flex flex-col gap-4 px-8 py-4">
+		<div className="flex flex-col gap-4">
 			{items.map((item) => {
 				if (item.kind === 'notice') {
 					return (
