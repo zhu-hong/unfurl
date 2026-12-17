@@ -548,7 +548,7 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 							aria-hidden="true"
 						/>
 						<span className="truncate text-muted-foreground">
-							{statusLabel}
+							控制服务：{statusLabel}
 						</span>
 					</div>
 					<div className="pointer-events-auto flex items-center gap-1">
