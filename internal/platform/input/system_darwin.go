@@ -1,6 +1,6 @@
 //go:build darwin && cgo
 
-// Package input 负责 macOS 的鼠标、滚轮、键盘注入和辅助功能权限。
+// Package input 负责 macOS 的鼠标、滚轮、键盘注入、显示器睡眠状态和辅助功能权限。
 package input
 
 /*

@@ -56,21 +56,27 @@ function release(url: string, connection: TrackpadConnection): void {
 export function useTrackpadConnection(url: string): {
 	connection: TrackpadConnection | null
 	snapshot: TrackpadConnectionSnapshot
+	awakeVersion: number
 } {
 	const [connection, setConnection] = useState<TrackpadConnection | null>(null)
 	const [snapshot, setSnapshot] = useState<TrackpadConnectionSnapshot>({
 		state: 'connecting',
 	})
+	const [awakeVersion, setAwakeVersion] = useState(0)
 
 	useEffect(() => {
 		const current = acquire(url)
 		setConnection(current)
-		const unsubscribe = current.subscribe(setSnapshot)
+		const unsubscribeSnapshot = current.subscribe(setSnapshot)
+		const unsubscribeAwake = current.subscribeAwake(() => {
+			setAwakeVersion((version) => version + 1)
+		})
 		return () => {
-			unsubscribe()
+			unsubscribeSnapshot()
+			unsubscribeAwake()
 			release(url, current)
 		}
 	}, [url])
 
-	return { connection, snapshot }
+	return { connection, snapshot, awakeVersion }
 }

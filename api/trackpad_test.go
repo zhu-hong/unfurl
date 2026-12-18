@@ -19,31 +19,48 @@ type stubTrackpadInput struct {
 	supported bool
 	trusted   bool
 
-	mu       sync.Mutex
-	moves    [][2]int
-	scrolls  [][2]int
-	zooms    []int
-	clicks   []string
-	downs    []string
-	ups      []string
-	keys     []string
-	textRuns int
+	mu             sync.Mutex
+	moves          [][2]int
+	scrolls        [][2]int
+	zooms          []int
+	clicks         []string
+	downs          []string
+	ups            []string
+	keys           []string
+	textRuns       int
+	displaysAsleep bool
+	wakeCalls      int
 }
 
 type stubTrackpadCalls struct {
-	moves    [][2]int
-	scrolls  [][2]int
-	zooms    []int
-	clicks   []string
-	downs    []string
-	ups      []string
-	keys     []string
-	textRuns int
+	moves     [][2]int
+	scrolls   [][2]int
+	zooms     []int
+	clicks    []string
+	downs     []string
+	ups       []string
+	keys      []string
+	textRuns  int
+	wakeCalls int
 }
 
 func (s *stubTrackpadInput) Supported() bool { return s.supported }
 func (s *stubTrackpadInput) Trusted() bool   { return s.trusted }
 func (s *stubTrackpadInput) OpenAccessibilitySettings() error {
+	return nil
+}
+
+func (s *stubTrackpadInput) AllDisplaysAsleep() (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.displaysAsleep, nil
+}
+
+func (s *stubTrackpadInput) DeclareUserActivity() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.wakeCalls++
+	s.displaysAsleep = false
 	return nil
 }
 
@@ -107,14 +124,15 @@ func (s *stubTrackpadInput) calls() stubTrackpadCalls {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return stubTrackpadCalls{
-		moves:    append([][2]int(nil), s.moves...),
-		scrolls:  append([][2]int(nil), s.scrolls...),
-		zooms:    append([]int(nil), s.zooms...),
-		clicks:   append([]string(nil), s.clicks...),
-		downs:    append([]string(nil), s.downs...),
-		ups:      append([]string(nil), s.ups...),
-		keys:     append([]string(nil), s.keys...),
-		textRuns: s.textRuns,
+		moves:     append([][2]int(nil), s.moves...),
+		scrolls:   append([][2]int(nil), s.scrolls...),
+		zooms:     append([]int(nil), s.zooms...),
+		clicks:    append([]string(nil), s.clicks...),
+		downs:     append([]string(nil), s.downs...),
+		ups:       append([]string(nil), s.ups...),
+		keys:      append([]string(nil), s.keys...),
+		textRuns:  s.textRuns,
+		wakeCalls: s.wakeCalls,
 	}
 }
 
@@ -450,6 +468,31 @@ func TestTrackpadSocketIgnoresBadMessageWithoutClosing(t *testing.T) {
 				t.Fatalf("keyed = %+v", keyed)
 			}
 		})
+	}
+}
+
+func TestTrackpadSocketSuppressesInputForDisplayWake(t *testing.T) {
+	input := &stubTrackpadInput{supported: true, trusted: true, displaysAsleep: true}
+	server, _ := newTrackpadServer(t, input)
+	conn := dialTrackpad(t, server, nil)
+
+	writeFrame(t, conn, `{"type":"text","text":"唤醒后重发"}`)
+	frame := readFrame[awakeFrame](t, conn)
+	if frame.Type != "awake" {
+		t.Fatalf("awake frame = %+v", frame)
+	}
+
+	got := input.calls()
+	if got.textRuns != 0 || len(got.clicks) != 0 || len(got.moves) != 0 {
+		t.Fatalf("input injected while display asleep = %+v", got)
+	}
+	if got.wakeCalls != 1 {
+		t.Fatalf("wake calls = %d, want 1", got.wakeCalls)
+	}
+
+	writeFrame(t, conn, `{"type":"ping"}`)
+	if pong := readFrame[pongFrame](t, conn); pong.Type != "pong" {
+		t.Fatalf("pong = %+v", pong)
 	}
 }
 

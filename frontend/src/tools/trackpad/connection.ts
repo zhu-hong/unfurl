@@ -3,6 +3,7 @@ import { parseTrackpadFrame } from './frames'
 export type TrackpadMouseButton = 'left' | 'right'
 export type TrackpadKey = 'enter' | 'backspace'
 export const TRACKPAD_BAD_MESSAGE = 'trackpad_bad_message'
+export const TRACKPAD_AWAKE = 'trackpad_awake'
 
 export type TrackpadCommand =
 	| { type: 'move'; dx: number; dy: number }
@@ -65,6 +66,7 @@ export type TrackpadConnection = {
 	takeover(): void
 	close(): void
 	snapshot(): TrackpadConnectionSnapshot
+	subscribeAwake(listener: () => void): () => void
 	subscribe(
 		listener: (snapshot: TrackpadConnectionSnapshot) => void,
 	): () => void
@@ -155,6 +157,7 @@ export function createTrackpadConnection(
 	let lastError: TrackpadConnectionError | undefined
 	let pendingText: Pending<number> | null = null
 	let pendingKey: Pending<void> | null = null
+	const awakeListeners = new Set<() => void>()
 
 	const emit = (next: TrackpadConnectionSnapshot): void => {
 		current = next
@@ -332,6 +335,12 @@ export function createTrackpadConnection(
 				}
 				terminate({ code: frame.code, message: frame.message })
 				break
+			case 'awake':
+				rejectPending('已唤醒屏幕，请再操作一次', TRACKPAD_AWAKE)
+				for (const listener of [...awakeListeners]) {
+					listener()
+				}
+				break
 		}
 	}
 
@@ -490,6 +499,13 @@ export function createTrackpadConnection(
 
 		snapshot() {
 			return current
+		},
+
+		subscribeAwake(listener) {
+			awakeListeners.add(listener)
+			return () => {
+				awakeListeners.delete(listener)
+			}
 		},
 
 		subscribe(listener) {

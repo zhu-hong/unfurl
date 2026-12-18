@@ -32,6 +32,8 @@ type Input interface {
 	Supported() bool
 	Trusted() bool
 	OpenAccessibilitySettings() error
+	AllDisplaysAsleep() (bool, error)
+	DeclareUserActivity() error
 	MoveRelative(dx, dy int) error
 	Scroll(dx, dy int) error
 	Zoom(dy int) error
@@ -55,10 +57,12 @@ type Status struct {
 	Running   bool
 }
 
-// Ack 是文字和回车注入成功后返回给传输层的确认信息。
+// Ack 是文字和按键注入成功后返回给传输层的确认信息；
+// Awake 表示这次输入只用于唤醒显示器，没有实际注入。
 type Ack struct {
 	TextChars int
 	Key       string
+	Awake     bool
 }
 
 type session struct {
@@ -73,21 +77,23 @@ type Service struct {
 	status  Status
 	current *session
 
-	nextSession uint64
-	moveX       float64
-	moveY       float64
-	scrollX     float64
-	scrollY     float64
-	zoomY       float64
-	pressed     map[domaintrackpad.Button]bool
+	nextSession  uint64
+	moveX        float64
+	moveY        float64
+	scrollX      float64
+	scrollY      float64
+	zoomY        float64
+	pressed      map[domaintrackpad.Button]bool
+	displaySleep *displaySleepGate
 }
 
 // New 创建服务，但不检查权限。启动时需显式调用一次 Refresh。
 func New(input Input) *Service {
 	return &Service{
-		input:   input,
-		status:  Status{Supported: input.Supported()},
-		pressed: make(map[domaintrackpad.Button]bool),
+		input:        input,
+		status:       Status{Supported: input.Supported()},
+		pressed:      make(map[domaintrackpad.Button]bool),
+		displaySleep: newDisplaySleepGate(input),
 	}
 }
 
@@ -188,6 +194,10 @@ func (s *Service) Handle(id uint64, command domaintrackpad.Command) (Ack, error)
 	defer s.mu.Unlock()
 	if !s.status.Running || s.current == nil || s.current.id != id {
 		return Ack{}, ErrSuperseded
+	}
+	if s.displaySleep.shouldSuppressInput() {
+		s.resetMotionLocked()
+		return Ack{Awake: true}, nil
 	}
 
 	switch command.Type {

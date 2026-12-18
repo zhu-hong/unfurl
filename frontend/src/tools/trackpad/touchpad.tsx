@@ -58,7 +58,9 @@ function roundDelta(value: number): number {
 }
 
 export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
-	const { connection, snapshot } = useTrackpadConnection(trackpadWebSocketURL())
+	const { connection, snapshot, awakeVersion } = useTrackpadConnection(
+		trackpadWebSocketURL(),
+	)
 	const [settings, setSettings] = useState<TrackpadSettings>(() =>
 		loadTrackpadSettings(),
 	)
@@ -416,6 +418,12 @@ export function Touchpad({ onPermissionLost, onUnsupported }: TouchpadProps) {
 			onFling: startInertia,
 		}
 	})
+
+	useEffect(() => {
+		if (awakeVersion > 0) {
+			resetInput()
+		}
+	}, [awakeVersion])
 
 	useEffect(() => {
 		if (snapshot.state !== 'open') {

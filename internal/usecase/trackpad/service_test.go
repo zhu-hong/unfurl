@@ -15,27 +15,48 @@ type fakeInput struct {
 	supported bool
 	trusted   bool
 
-	moveErr  error
-	downErr  error
-	upErr    error
-	clickErr error
-	textErr  error
-	keyErr   error
+	moveErr    error
+	downErr    error
+	upErr      error
+	clickErr   error
+	textErr    error
+	keyErr     error
+	displayErr error
+	wakeErr    error
 
-	mu      sync.Mutex
-	moves   [][2]int
-	scrolls [][2]int
-	zooms   []int
-	clicks  []string
-	downs   []string
-	ups     []string
-	chunks  [][][]uint16
-	keys    []string
+	mu             sync.Mutex
+	displaysAsleep bool
+	wakeCalls      int
+	moves          [][2]int
+	scrolls        [][2]int
+	zooms          []int
+	clicks         []string
+	downs          []string
+	ups            []string
+	chunks         [][][]uint16
+	keys           []string
 }
 
 func (f *fakeInput) Supported() bool { return f.supported }
 func (f *fakeInput) Trusted() bool   { return f.trusted }
 func (f *fakeInput) OpenAccessibilitySettings() error {
+	return nil
+}
+
+func (f *fakeInput) AllDisplaysAsleep() (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.displaysAsleep, f.displayErr
+}
+
+func (f *fakeInput) DeclareUserActivity() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.wakeCalls++
+	if f.wakeErr != nil {
+		return f.wakeErr
+	}
+	f.displaysAsleep = false
 	return nil
 }
 

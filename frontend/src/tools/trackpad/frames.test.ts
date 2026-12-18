@@ -12,6 +12,7 @@ describe('parseTrackpadFrame', () => {
 			key: 'enter',
 		})
 		expect(parseTrackpadFrame('{"type":"pong"}')).toEqual({ type: 'pong' })
+		expect(parseTrackpadFrame('{"type":"awake"}')).toEqual({ type: 'awake' })
 	})
 
 	it('解析错误帧', () => {

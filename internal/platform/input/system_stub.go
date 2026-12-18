@@ -21,6 +21,10 @@ func (*System) Trusted() bool { return false }
 
 func (*System) OpenAccessibilitySettings() error { return errUnsupported }
 
+func (*System) AllDisplaysAsleep() (bool, error) { return false, nil }
+
+func (*System) DeclareUserActivity() error { return errUnsupported }
+
 func (*System) MoveRelative(int, int) error { return errUnsupported }
 
 func (*System) Scroll(int, int) error { return errUnsupported }

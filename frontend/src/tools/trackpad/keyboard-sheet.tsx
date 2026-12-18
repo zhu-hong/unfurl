@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import {
+	TRACKPAD_AWAKE,
 	TRACKPAD_BAD_MESSAGE,
 	type TrackpadConnection,
 	type TrackpadConnectionSnapshot,
@@ -115,6 +116,8 @@ export function KeyboardSheet({
 		}
 		setNotice(cause instanceof Error ? cause.message : '发送失败')
 	}
+	const isAwake = (cause: unknown): boolean =>
+		cause instanceof TrackpadRequestError && cause.code === TRACKPAD_AWAKE
 
 	const sendText = async () => {
 		if (!connection || !connected || sending !== null || text.length === 0) {
@@ -128,6 +131,10 @@ export function KeyboardSheet({
 			setNotice(`已输入 ${chars} 字`)
 			setText((current) => (current === sendingText ? '' : current))
 		} catch (cause) {
+			if (isAwake(cause)) {
+				setNotice('已唤醒屏幕，请再点一次发送')
+				return
+			}
 			reportSendFailure('文字', cause)
 		} finally {
 			setSending(null)
@@ -145,6 +152,10 @@ export function KeyboardSheet({
 			await connection.sendKey(key)
 			setNotice(`已${label}`)
 		} catch (cause) {
+			if (isAwake(cause)) {
+				setNotice(`已唤醒屏幕，请再点一次${label}`)
+				return
+			}
 			reportSendFailure(label, cause)
 		} finally {
 			setSending(null)

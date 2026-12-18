@@ -1,10 +1,10 @@
 # 近场触摸板设计
 
-状态：已实施（2026-12-17）
+状态：已实施（2026-12-18）
 
 ## 意图
 
-在「近场」组增加「触摸板」工具。手机或其他设备的浏览器打开 Unfurl 后，进入触摸板工具页，通过 WebSocket 控制运行 Unfurl 的这台 Mac。输入行为和手势参考 [macpad](https://github.com/zhu-hong/macpad)，但不复制它的代码，也不引入 RobotGo。
+在「近场」组增加「触摸板」工具。手机或其他设备的浏览器打开 Unfurl 后，进入触摸板工具页，通过 WebSocket 控制运行 Unfurl 的这台 Mac。输入行为、手势和显示器睡眠唤醒的处理参考 [macpad](https://github.com/zhu-hong/macpad)（MIT），不引入 RobotGo。
 
 ## 目标
 
@@ -14,6 +14,7 @@
 - 权限提示页提供「我已授权」；只有点击它才查询权限。查询成功后显示「授权成功」和「前往触摸板」，由用户点击进入触控面，不自动跳转。
 - 「前往授权」只在 Unfurl 桌面窗口显示，通过 Wails 绑定打开 macOS 系统设置，不暴露 HTTP 入口。手机和浏览器不显示。
 - 输入支持单指移动、左键、右键、拖拽、双指滚动、双指捏合缩放、惯性和键盘文字输入/回车/退格。设置存浏览器 localStorage。
+- 系统醒着但所有在线显示器都睡眠时，第一段输入只用于唤醒，不点击、拖动、滚动或输入文字；文字和按键草稿保留，提示用户重新发送。
 - 同一时间只有一个控制器。进入页面时如果已有其他设备控制，不自动接管，显示占用提示；用户点击「接管控制」后才直接替换当前控制器、释放旧连接按住的按键。断线、失焦、页面隐藏和退出都释放按键。
 - 支持多显示器边界、Unicode 文本、2000 个 UTF-16 单元上限和 macOS 27 的拖拽事件约束。
 - Windows 上隐藏触摸板入口，只保留能编译的空实现。
@@ -24,6 +25,7 @@
 - 剪贴板读写、文件传输、多个控制器并行。
 - 公网访问、HTTPS、二维码、访问令牌、账号体系。
 - 手势说明弹层和引导文案。
+- 整机睡眠时的远程唤醒或锁屏解锁。
 - 留存命令历史或重启后恢复会话。
 
 ## 约束
@@ -83,6 +85,8 @@ type Input interface {
 	Supported() bool
 	Trusted() bool
 	OpenAccessibilitySettings() error
+	AllDisplaysAsleep() (bool, error)
+	DeclareUserActivity() error
 	MoveRelative(dx, dy int) error
 	Scroll(dx, dy int) error
 	Zoom(dy int) error
@@ -99,7 +103,7 @@ type Conn interface {
 }
 ```
 
-`Service` 保存 `running`、当前会话、小数位移/滚动/缩放余量、按住的鼠标键。所有注入在同一把锁下串行执行。`Refresh()` 启动/停止并返回状态；`Join(conn, takeover)` 在有人控制且 `takeover=false` 时返回 `ErrControlled`，不释放按键也不关闭旧连接；只有 `takeover=true` 才释放旧按键并替换，旧连接收到 4003。`Leave()` 仅在离开的是当前会话时释放；`Handle()` 检查会话、累计小数位移并调用注入器；`Close()` 在退出时释放并关闭当前会话。`Text` 的确认字符数按 rune 计；`typed`/`keyed` 帧由 API 层组装。
+`Service` 保存 `running`、当前会话、小数位移/滚动/缩放余量、按住的鼠标键和显示器睡眠门控。所有注入在同一把锁下串行执行。`Refresh()` 启动/停止并返回状态；`Join(conn, takeover)` 在有人控制且 `takeover=false` 时返回 `ErrControlled`，不释放按键也不关闭旧连接；只有 `takeover=true` 才释放旧按键并替换，旧连接收到 4003。`Leave()` 仅在离开的是当前会话时释放；`Handle()` 检查会话、先过显示器睡眠门控，再累计小数位移并调用注入器；`Close()` 在退出时释放并关闭当前会话。`Text` 的确认字符数按 rune 计；`typed`/`keyed`/`awake` 帧由 API 层组装。
 
 ### WebSocket 协议
 
@@ -126,6 +130,7 @@ type Conn interface {
 {"type":"typed","chars":5}
 {"type":"keyed","key":"enter"}
 {"type":"pong"}
+{"type":"awake"}
 {"type":"error","code":"trackpad_bad_message","message":"消息格式不对"}
 ```
 
@@ -133,9 +138,9 @@ type Conn interface {
 
 已有控制者时，不带 `takeover=1` 的新连接在握手后立即以 4005 关闭，不替换旧控制者；带 `takeover=1` 的连接直接替换当前控制者，旧连接收到 4003。用户不需要在旧设备上确认。
 
-读上限 64 KiB，写超时 5 秒。服务端每 30 秒发 WS ping；前端每 15 秒发应用层 ping，30 秒没有收到任何帧就关闭重连。当前会话关闭码：1001 退出、4003 被新控制器接管、4004 权限失效或未开启、4005 控制权被占用。
+所有在线显示器睡眠时，输入命令只唤醒显示器，服务端回 `awake` 帧，不回对应的 `typed`/`keyed`，也不执行注入。读上限 64 KiB，写超时 5 秒。服务端每 30 秒发 WS ping；前端每 15 秒发应用层 ping，30 秒没有收到任何帧就关闭重连。当前会话关闭码：1001 退出、4003 被新控制器接管、4004 权限失效或未开启、4005 控制权被占用。
 
-前端收到 `trackpad_bad_message` 时拒绝当前待确认请求，用 top-center error toast 显示服务端消息和「这条消息已忽略，连接保持。」，连接不关闭；其他错误帧或 4003/4004/1011 时停止自动重连并显示错误；收到 4005 时进入占用状态，显示「触摸板正在被其他设备控制」和「接管控制」按钮。只有点击按钮才建立带 `takeover=1` 的新连接并立即替换当前控制者；之后的自动重连不带 `takeover=1`。网络断开按 1 秒到 5 秒退避自动重连。键盘文字/按键请求等待服务端确认，确认前按钮禁用；连接断开时拒绝尚未完成的请求。
+前端收到 `trackpad_bad_message` 时拒绝当前待确认请求，用 top-center error toast 显示服务端消息和「这条消息已忽略，连接保持。」，连接不关闭；其他错误帧或 4003/4004/1011 时停止自动重连并显示错误；收到 4005 时进入占用状态，显示「触摸板正在被其他设备控制」和「接管控制」按钮。只有点击按钮才建立带 `takeover=1` 的新连接并立即替换当前控制者；之后的自动重连不带 `takeover=1`。收到 `awake` 时丢弃当前触摸手势，键盘文字/按键请求保留草稿并提示重新发送。网络断开按 1 秒到 5 秒退避自动重连。键盘文字/按键请求等待服务端确认，确认前按钮禁用；连接断开时拒绝尚未完成的请求。
 
 ### 传输和外部连接
 
@@ -152,12 +157,13 @@ type Conn interface {
 - `api.ts`：check 请求和 Wails 打开设置绑定；后者只在 `isWailsMac` 时动态 import 生成的绑定。
 - `trackpad-page.tsx`：每次挂载检查权限，处理检查中、不支持、授权提示、授权成功和触控面状态，以及「前往授权」「我已授权」「前往触摸板」。所有等待都有按钮禁用或加载态，错误就地显示。
 - `gestures.ts`：不依赖 DOM 的手势识别和惯性计算。单指移动；单指轻点左键；双指轻点右键；轻点第二下后按住移动触发拖拽；双指按质心滚动或按两指间距捏合；快速双指松手产生惯性速度。首次触摸只停止惯性，不触发点击；拖拽中加第二指结束拖拽。参数和 macpad 一致（轻点 400ms、移动阈值 10px、双击窗口 350ms、双击距离 28px、惯性最小速度 35、速度上限 5000、衰减 0.32s），用独立实现。
-- `connection.ts`：建连、心跳、退避重连、错误/关闭码分类、控制占用状态、显式接管、文字/按键确认请求。
+- `connection.ts`：建连、心跳、退避重连、错误/关闭码分类、控制占用状态、显式接管、文字/按键确认请求和 `awake` 事件。
+- `use-trackpad-connection.ts`：共享连接和 StrictMode 延迟释放；订阅 `awake` 并暴露版本号，供触控面重置当前手势。
 - `use-fullscreen.ts`：全屏开关；Wails 走原生窗口全屏，浏览器请求整个文档全屏，不支持时退化为页内全屏；原生全屏被系统退出时同步退出覆盖层。
 - `glow-cursor.tsx`：从 React Bits 移入的 GlowCursor，WebGL2 荧光拖尾和点击爆发；在原件上按 `pointerId` 维护多个指针和发射器，支持多指同时拖尾。许可声明在同目录 `GLOW_CURSOR_LICENSE.md`。
 - `use-glow-palette.ts`：从 `--primary` 和 `.dark` 同步荧光颜色与明暗，监听主题切换。
-- `touchpad.tsx`：触控面、Pointer Events、动画帧合并、拖拽释放、惯性循环、灵敏度/反向滚动、捏合缩放、荧光、全屏、设置和键盘面板入口；状态点和键盘/设置/全屏按钮浮在触控面顶部两角，不占独立头部行；页面隐藏/失焦释放按键，卸载关闭连接。
-- `keyboard-sheet.tsx`：Textarea、字数、发送到 Mac，以及固定并排的退格、回车两颗功能键；发送按钮独占一行，功能键各占半行。按 `visualViewport` 调整底部位置和最大高度；等待确认时不清空、不重复发送。按钮点击不抢走 Textarea 焦点。
+- `touchpad.tsx`：触控面、Pointer Events、动画帧合并、拖拽释放、惯性循环、灵敏度/反向滚动、捏合缩放、荧光、全屏、设置和键盘面板入口；状态点和键盘/设置/全屏按钮浮在触控面顶部两角，不占独立头部行；页面隐藏/失焦释放按键，收到 `awake` 时重置当前手势，卸载关闭连接。
+- `keyboard-sheet.tsx`：Textarea、字数、发送到 Mac，以及固定并排的退格、回车两颗功能键；发送按钮独占一行，功能键各占半行。按 `visualViewport` 调整底部位置和最大高度；等待确认时不清空、不重复发送；收到 `awake` 时保留草稿并提示重新发送。按钮点击不抢走 Textarea 焦点。
 - `settings-sheet.tsx`：灵敏度滑块（1–5）、反向滚动和惯性开关，修改即保存 localStorage 并停止惯性。
 - `settings.ts`、`frames.ts`：设置读取/校验和服务端帧解析，配 Vitest。
 
@@ -175,6 +181,12 @@ type Conn interface {
 
 两根手指各自移动超过阈值后，按两指间距变化和质心位移判断本次手势：间距变化明显大于质心位移时锁定为捏合，否则锁定为滚动，选定后本次手势不再切换。如果两指都按下后，第一根手指开始移动而另一根超过约 80ms 仍未跟上，则按滚动处理；手指停住后再开始动作不会提前落成滚动。捏合期间不发滚动和松手惯性，按两指间距变化发送 `zoom` 命令。Mac 端累计小数增量，通过 `CGEventCreateScrollWheelEvent` 发送单轴像素滚轮事件并设置 Control 修饰键，再把事件的私有类型字段（`kCGSEventTypeField=55`）写成 `kCGSEventZoom=28`；macOS 27 只把这种显式标注的事件交给辅助功能缩放，普通合成的 Control+滚轮不会触发。使用该功能需要系统开启辅助功能缩放并把修饰键设为 Control；应用不修改系统设置。
 
+### 屏幕睡眠唤醒
+
+`CGGetOnlineDisplayList` 和 `CGDisplayIsAsleep` 判断显示器状态：至少有一块在线显示器且全部睡眠时才进入门控；没有在线显示器或任意一块显示器醒着时照常注入。门控通过 `IOPMAssertionDeclareUserActivity` 让显示器重新亮起，不会解锁屏幕；整机睡眠时进程收不到输入。
+
+门控在 `Service.Handle` 调用注入器之前执行，按输入批次工作：相邻输入间隔小于 300ms 视为同一批。第一批输入会唤醒显示器并全部丢弃，即使唤醒在批次中途完成也不注入，直到输入停顿超过 300ms 才重新检查；如果显示器仍在睡眠，每秒最多重试一次唤醒。命中门控时清掉小数位移并返回 `Ack{Awake:true}`，API 回 `awake` 帧。交互语义参考 macpad（MIT），许可声明见 `internal/usecase/trackpad/MACPAD_LICENSE.md`。
+
 ### 能力过滤
 
 `frontend/src/lib/capabilities.ts` 定义 `trackpad` 能力键和纯过滤函数；`useCapabilities` 用 SWR 读取 `/api/capabilities`。能力未知时不显示依赖能力的工具，避免 Windows 上闪烁。侧栏和命令面板使用同一过滤结果，组内没有可见工具就不显示该组；`registry.ts` 只登记元数据和 lazy 组件。
@@ -185,8 +197,8 @@ type Conn interface {
 
 ## 验证结果
 
-- Go：`go test ./...`、`go test -race ./internal/domain/trackpad ./internal/usecase/trackpad ./api`、`go vet ./...` 通过。领域校验、Unicode 分块、显示器裁剪、权限门禁、单控制器、占用拒绝、显式接管、按键释放、WS 帧校验、确认帧和关闭码都有自动化覆盖。
-- 前端：`pnpm format`、`pnpm typecheck`、`pnpm test`（93 个用例）、`pnpm build` 通过。手势、惯性、设置、帧解析和连接状态机有纯逻辑单测。
+- Go：`go test ./...`、`go test -race ./internal/domain/trackpad ./internal/usecase/trackpad ./api`、`go vet ./...` 通过。领域校验、Unicode 分块、显示器裁剪、权限门禁、单控制器、占用拒绝、显式接管、显示器睡眠门控、按键释放、WS 帧校验、确认帧和关闭码都有自动化覆盖。
+- 前端：`pnpm format`、`pnpm typecheck`、`pnpm test`（94 个用例）、`pnpm build` 通过。手势、惯性、设置、帧解析和连接状态机有纯逻辑单测。
 - 构建：`wails3 build GOOS=windows GOARCH=amd64` 通过，`wails3 package` 生成 `bin/unfurl.app`；macOS 最低版本为 26.0，Go 工具链链接目标与产物一致，不再有版本不一致的链接警告。
 - 实机：在带 MCP 的 dev 构建里点击侧栏「触摸板」直接进入触控面，页面只建立一条 WS 连接；设置、键盘、滑动、轻点和惯性命令的界面通路通过页面内假 WS 检查；未授权提示、授权成功和前往触摸板链接通过模拟 check 响应验证。另外确认了顶部悬浮控制条、全屏页四边 `p-2` 内边距和紧凑密度下的开关尺寸。
 - 全屏：在 Wails 实机里点击全屏按钮进入原生窗口全屏，触摸板固定覆盖侧栏和顶栏；点击退出按钮、以及从窗口退出原生全屏，页内状态都能同步恢复。浏览器 HTML 全屏路径没有在本机真浏览器里单独验证。
@@ -199,13 +211,14 @@ type Conn interface {
 - 键盘面板：退格、回车两颗功能键等宽并排，发送按钮独占一行；页面内用模拟 WebSocket 验证点击退格发送 `{"type":"key","key":"backspace"}`，收到 `keyed` 后显示「已退格」。
 - 坏帧处理：不支持的键、无法解析的 JSON、带输入字段的 ping 和二进制帧都只收到 `trackpad_bad_message`；随后有效 ping 仍收到 `pong`，有效按键仍收到 `keyed`，连接未关闭。前端收到该错误帧时拒绝当前待确认请求、保持 open，并可继续发送。
 - 错误提示：服务端拒绝消息时，触控面通过 top-center error toast 显示服务端消息和「这条消息已忽略，连接保持。」；提示显示期间连接状态仍为已连接，之后仍可继续发送。
+- 屏幕睡眠：Go 用例覆盖全部在线显示器判定、首批唤醒输入丢弃、输入停顿后恢复、每秒最多重试一次、再次睡眠、显示器状态读取失败和唤醒失败；API 用例确认睡眠时回 `awake`、不注入并保持连接。前端用例覆盖 `awake` 通知订阅者、拒绝待确认请求并保持连接；页面内用模拟 WebSocket 验证文字发送后收到 `awake` 时草稿保留、提示「已唤醒屏幕，请再点一次发送」、连接保持，唤醒后的剩余触摸事件不再发送。
 - 标题栏双击：连续两次轻点（`Click` 间隔 80ms）触发 Wails 的标题栏双击并最大化窗口；单次和双击都不再产生 AppKit 的 “Window move completed without beginning” 警告。
-- 未单独完成：真实未授权实例上点击 Wails「前往授权」打开系统设置、在系统设置里授权后再点「我已授权」、真实跨 App 输入、多显示器实机注入和退出释放。这些路径分别由平台代码、协议测试、替身注入器测试覆盖，但需要在真实未授权权限状态下补一次手工确认。
+- 未单独完成：真实显示器睡眠后的远程唤醒、真实未授权实例上点击 Wails「前往授权」打开系统设置、在系统设置里授权后再点「我已授权」、真实跨 App 输入、多显示器实机注入和退出释放。这些路径分别由平台代码、协议测试、替身注入器测试覆盖，需要在真实环境下补一次手工确认。
 
 ## 方案取舍
 
 选内部工具页而不做独立的 `pad.html`：和同频一致，复用侧栏、命令面板、请求和 Wails 入口，也不必维护第二个前端入口。
 
-选整套 CoreGraphics 而不引 RobotGo：RobotGo 仍需要 CoreGraphics 补移动/拖拽/边界，macOS 27 的拖拽问题已有专门修复，而且 macpad 没有 LICENSE，代码不能直接复制。代价是平台文件里要自己维护一段 C/cgo 事件封装。
+选整套 CoreGraphics 而不引 RobotGo：RobotGo 仍需要 CoreGraphics 补移动/拖拽/边界，macOS 27 的拖拽问题已有专门修复；显示器睡眠门控和远程唤醒参考 macpad（MIT），许可声明见 `internal/usecase/trackpad/MACPAD_LICENSE.md`。代价是平台文件里要自己维护一段 C/cgo 事件封装。
 
 不加令牌是明确取舍：二维码和配对链接都去掉了；只保留 Origin 校验作为浏览器跨站防线。这个工具不应暴露到公网。

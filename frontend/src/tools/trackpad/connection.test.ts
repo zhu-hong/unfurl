@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
 	createTrackpadConnection,
+	TRACKPAD_AWAKE,
 	type TrackpadConnectionError,
 	type TrackpadSocket,
 	type TrackpadSocketOptions,
@@ -188,6 +189,35 @@ describe('createTrackpadConnection', () => {
 		})
 		socket.message({ type: 'keyed', key: 'backspace' })
 		await expect(backspace).resolves.toBeUndefined()
+	})
+
+	it('收到 awake 时通知界面、拒绝待确认请求并保持连接', async () => {
+		const { connection, sockets } = setup()
+		const socket = sockets[0]
+		let awakeCount = 0
+		const unsubscribe = connection.subscribeAwake(() => {
+			awakeCount += 1
+		})
+		socket.open()
+
+		socket.message({ type: 'awake' })
+		expect(awakeCount).toBe(1)
+		expect(connection.snapshot()).toEqual({ state: 'open' })
+
+		const pending = connection.sendText('保留草稿')
+		socket.message({ type: 'awake' })
+		await expect(pending).rejects.toMatchObject({ code: TRACKPAD_AWAKE })
+		expect(awakeCount).toBe(2)
+		expect(connection.snapshot()).toEqual({ state: 'open' })
+		expect(socket.closedWith).toBeNull()
+
+		unsubscribe()
+		socket.message({ type: 'awake' })
+		expect(awakeCount).toBe(2)
+
+		const keyed = connection.sendKey('enter')
+		socket.message({ type: 'keyed', key: 'enter' })
+		await expect(keyed).resolves.toBeUndefined()
 	})
 
 	it.each([

@@ -2,6 +2,7 @@ export type TrackpadServerFrame =
 	| { type: 'typed'; chars: number }
 	| { type: 'keyed'; key: string }
 	| { type: 'pong' }
+	| { type: 'awake' }
 	| { type: 'error'; code: string; message: string }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -32,6 +33,8 @@ export function parseTrackpadFrame(raw: string): TrackpadServerFrame | null {
 			return { type: 'keyed', key: value.key }
 		case 'pong':
 			return { type: 'pong' }
+		case 'awake':
+			return { type: 'awake' }
 		case 'error':
 			if (typeof value.code !== 'string' || typeof value.message !== 'string') {
 				return null

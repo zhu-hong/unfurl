@@ -53,6 +53,10 @@ type keyedFrame struct {
 	Key  string `json:"key"`
 }
 
+type awakeFrame struct {
+	Type string `json:"type"`
+}
+
 func registerTrackpadRoutes(engine *gin.Engine, deps Deps) {
 	engine.POST("/api/trackpad/check", trackpadCheckHandler(deps))
 	engine.GET("/api/trackpad/ws", trackpadSocketHandler(deps))
@@ -193,6 +197,12 @@ func readTrackpadMessages(svc *trackpad.Service, conn *websocket.Conn, socket *t
 			_ = sendTrackpadError(socket, "trackpad_input_failed", "输入注入失败，请检查辅助功能权限。")
 			socket.Close(int(websocket.StatusInternalError), "input injection failed")
 			return
+		}
+		if ack.Awake {
+			if !sendTrackpadFrame(socket, awakeFrame{Type: "awake"}) {
+				return
+			}
+			continue
 		}
 
 		switch command.Type {
