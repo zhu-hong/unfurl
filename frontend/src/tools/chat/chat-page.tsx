@@ -1,4 +1,4 @@
-import { ArrowDown, MessagesSquare } from 'lucide-react'
+import { ArrowDown } from 'lucide-react'
 import {
 	useCallback,
 	useEffect,
@@ -19,7 +19,8 @@ import { useChatStore } from '@/lib/chat-store'
 import { useUserStore } from '@/lib/user'
 import { Composer } from './composer'
 import { MessageList } from './message-list'
-import { buildTimeline } from './messages'
+import { buildTimeline, countAfterEntry } from './messages'
+import { SignalBand } from './signal-band'
 
 // 离底部小于这个距离就当作“在底部”，新消息继续跟随。
 const STICK_THRESHOLD = 48
@@ -34,8 +35,12 @@ export function ChatPage() {
 	const viewportRef = useRef<HTMLDivElement>(null)
 	const stickRef = useRef(true)
 	const savedTopRef = useRef(0)
+	const anchorIdRef = useRef<string | null>(null)
+	const returningRef = useRef(false)
 	const [atBottom, setAtBottom] = useState(true)
+	const [newCount, setNewCount] = useState(0)
 	const composerRef = useRef<HTMLTextAreaElement>(null)
+	const lastEntryId = entries.length > 0 ? entries[entries.length - 1].id : null
 
 	const scrollToBottom = useCallback(() => {
 		const viewport = viewportRef.current
@@ -44,8 +49,31 @@ export function ChatPage() {
 		}
 		viewport.scrollTop = viewport.scrollHeight
 		stickRef.current = true
+		returningRef.current = false
+		anchorIdRef.current = lastEntryId
 		setAtBottom(true)
-	}, [])
+		setNewCount(0)
+	}, [lastEntryId])
+
+	const jumpToBottom = () => {
+		const viewport = viewportRef.current
+		if (!viewport) {
+			return
+		}
+		stickRef.current = true
+		anchorIdRef.current = lastEntryId
+		setAtBottom(true)
+		setNewCount(0)
+
+		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+			returningRef.current = false
+			viewport.scrollTop = viewport.scrollHeight
+			return
+		}
+
+		returningRef.current = true
+		viewport.scrollTo({ top: viewport.scrollHeight, behavior: 'smooth' })
+	}
 
 	const onScroll = () => {
 		const viewport = viewportRef.current
@@ -56,10 +84,38 @@ export function ChatPage() {
 		const near =
 			viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <
 			STICK_THRESHOLD
-		stickRef.current = near
 		savedTopRef.current = viewport.scrollTop
+
+		if (returningRef.current) {
+			if (near) {
+				returningRef.current = false
+				stickRef.current = true
+				anchorIdRef.current = lastEntryId
+				setAtBottom(true)
+				setNewCount(0)
+			}
+			return
+		}
+
+		const wasAtBottom = stickRef.current
+		stickRef.current = near
 		setAtBottom(near)
+		if (near) {
+			anchorIdRef.current = lastEntryId
+			setNewCount(0)
+		} else if (wasAtBottom || anchorIdRef.current === null) {
+			anchorIdRef.current = lastEntryId
+		}
 	}
+
+	useEffect(() => {
+		if (atBottom) {
+			anchorIdRef.current = lastEntryId
+			setNewCount(0)
+			return
+		}
+		setNewCount(countAfterEntry(entries, anchorIdRef.current))
+	}, [atBottom, entries, lastEntryId])
 
 	// 挂载和 Activity 复显时回到原来的位置：贴底的回到底，上翻的回原处。
 	// 复显时 Chromium 会把 display:none 期间的 scrollTop 归零，不能指望浏览器自己保留。
@@ -117,8 +173,8 @@ export function ChatPage() {
 						<MessageList items={timeline} selfId={selfId} />
 					) : state === 'open' ? (
 						<Empty className="h-full">
-							<EmptyMedia variant="icon">
-								<MessagesSquare />
+							<EmptyMedia>
+								<SignalBand state={state} variant="field" />
 							</EmptyMedia>
 							<EmptyHeader>
 								<EmptyTitle>还没有消息</EmptyTitle>
@@ -140,12 +196,17 @@ export function ChatPage() {
 				{!atBottom && timeline.length > 0 && (
 					<Button
 						variant="outline"
-						size="icon-sm"
-						className="absolute right-8 bottom-3 rounded-full shadow-sm"
-						aria-label="回到底部"
-						onClick={scrollToBottom}
+						size="sm"
+						className="absolute right-4 bottom-3 gap-1.5 rounded-full shadow-sm motion-safe:animate-[chat-count-in_180ms_ease-out_both]"
+						aria-label={
+							newCount > 0 ? `回到底部，${newCount} 条新消息` : '回到底部'
+						}
+						onClick={jumpToBottom}
 					>
-						<ArrowDown />
+						<span className="tabular-nums">
+							{newCount > 0 ? `${newCount} 条新消息` : '回到底部'}
+						</span>
+						<ArrowDown aria-hidden="true" />
 					</Button>
 				)}
 			</div>
