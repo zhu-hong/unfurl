@@ -1,5 +1,5 @@
 import { cn } from 'cn'
-import { Loader2, Paperclip, SendHorizontal } from 'lucide-react'
+import { Loader2, Paperclip, Send } from 'lucide-react'
 import {
 	type ChangeEvent,
 	type KeyboardEvent,
@@ -8,8 +8,12 @@ import {
 	useState,
 } from 'react'
 import { Button } from '@/components/ui/button'
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupTextarea,
+} from '@/components/ui/input-group'
 import { Progress } from '@/components/ui/progress'
-import { Textarea } from '@/components/ui/textarea'
 import { formatBytes } from '@/lib/bytes'
 import { CHAT_TEXT_LIMIT, type ChatError, type ChatState } from '@/lib/chat'
 import { type UploadTask, useChatFileStore } from '@/lib/chat-file-store'
@@ -23,6 +27,7 @@ import {
 import { FileTag } from './file-badge'
 import { fileExtensionTag, fileKind } from './file-kind'
 import { countChars } from './messages'
+import { SignalBand } from './signal-band'
 
 // 离上限还有一段距离时不打扰，接近了才显示计数。
 const COUNT_VISIBLE_AT = 1800
@@ -44,6 +49,7 @@ export function Composer({ state, error, onSent, textareaRef }: ComposerProps) {
 	const fileInputRef = useRef<HTMLInputElement>(null)
 	const uploads = useChatFileStore((store) => store.uploads)
 	const [picking, setPicking] = useState(false)
+	const [burst, setBurst] = useState(0)
 	const inWails = typeof hasWails !== 'undefined' && hasWails
 	const attachDisabled = state !== 'open' || picking
 	// 触屏没有 Shift，Enter 留给换行，发送交给按钮。
@@ -63,6 +69,7 @@ export function Composer({ state, error, onSent, textareaRef }: ComposerProps) {
 			// 刚好断线时保留草稿，状态行会给出原因。
 			return
 		}
+		setBurst((value) => value + 1)
 		setDraft('')
 		onSent()
 	}
@@ -166,54 +173,83 @@ export function Composer({ state, error, onSent, textareaRef }: ComposerProps) {
 				)}
 			</div>
 			{uploads.length > 0 && <UploadList tasks={uploads} />}
-			<div className="flex items-end gap-2">
-				<Button
-					type="button"
-					size="icon"
-					variant="ghost"
-					disabled={attachDisabled}
-					onClick={pickFile}
-					aria-label="发送文件"
-					className="size-10 shrink-0"
-				>
-					{picking ? (
-						<Loader2 className="animate-spin motion-reduce:animate-none" />
-					) : (
-						<Paperclip />
-					)}
-				</Button>
-				<Textarea
-					ref={textareaRef}
-					id="chat-message-input"
-					name="message"
-					rows={1}
-					value={draft}
-					onChange={(event) => setDraft(event.target.value)}
-					onKeyDown={onKeyDown}
-					onCompositionStart={() => {
-						composing.current = true
-					}}
-					onCompositionEnd={() => {
-						composing.current = false
-						compositionEndedAt.current = performance.now()
-					}}
-					placeholder="说点什么…"
-					aria-label="消息"
-					disabled={state !== 'open'}
-					className="min-h-10 max-h-40 flex-1 resize-none overflow-y-auto py-2"
+			<InputGroup className="h-auto flex-col items-stretch gap-0 rounded-3xl bg-card px-2.5 py-2 text-card-foreground shadow-sm">
+				<SignalBand
+					state={state}
+					draftCount={count}
+					burst={burst}
+					className="mb-1.5"
 				/>
-				<Button
-					type="button"
-					size="icon"
-					variant="default"
-					disabled={!canSend}
-					onClick={send}
-					aria-label="发送"
-					className="size-10 shrink-0"
-				>
-					<SendHorizontal />
-				</Button>
-			</div>
+				<div className="flex w-full items-end gap-2">
+					<InputGroupAddon align="inline-start" className="shrink-0 p-0">
+						<Button
+							type="button"
+							size="icon"
+							variant="outline"
+							disabled={attachDisabled}
+							onClick={pickFile}
+							aria-label="发送文件"
+							className="size-10 shrink-0 rounded-full transition-transform hover:-rotate-12 motion-reduce:transition-none motion-reduce:hover:rotate-0"
+						>
+							{picking ? (
+								<Loader2 className="animate-spin motion-reduce:animate-none" />
+							) : (
+								<Paperclip />
+							)}
+						</Button>
+					</InputGroupAddon>
+					<InputGroupTextarea
+						ref={textareaRef}
+						id="chat-message-input"
+						name="message"
+						rows={1}
+						value={draft}
+						onChange={(event) => setDraft(event.target.value)}
+						onKeyDown={onKeyDown}
+						onCompositionStart={() => {
+							composing.current = true
+						}}
+						onCompositionEnd={() => {
+							composing.current = false
+							compositionEndedAt.current = performance.now()
+						}}
+						placeholder="说点什么…"
+						aria-label="消息"
+						disabled={state !== 'open'}
+						className="min-h-10 max-h-40 flex-1 resize-none overflow-y-auto py-2"
+					/>
+					<InputGroupAddon align="inline-end" className="shrink-0 p-0">
+						<Button
+							type="button"
+							size="icon"
+							variant="default"
+							disabled={!canSend}
+							onClick={send}
+							aria-label="发送"
+							className="size-11 shrink-0 rounded-full transition-transform hover:-translate-y-0.5 hover:-rotate-3 active:translate-y-0 active:scale-95 motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:hover:rotate-0 motion-reduce:active:scale-100"
+						>
+							<Send aria-hidden="true" />
+						</Button>
+					</InputGroupAddon>
+				</div>
+				{enterSends && (
+					<div className="hidden w-full flex-wrap items-center gap-1.5 px-1 pt-1 text-xs text-muted-foreground sm:flex">
+						<kbd className="rounded-sm border border-border bg-background px-1 py-0.5 font-mono text-xs leading-none">
+							Enter
+						</kbd>
+						<span>发送</span>
+						<span aria-hidden="true">·</span>
+						<kbd className="rounded-sm border border-border bg-background px-1 py-0.5 font-mono text-xs leading-none">
+							Shift
+						</kbd>
+						<span aria-hidden="true">+</span>
+						<kbd className="rounded-sm border border-border bg-background px-1 py-0.5 font-mono text-xs leading-none">
+							Enter
+						</kbd>
+						<span>换行</span>
+					</div>
+				)}
+			</InputGroup>
 		</div>
 	)
 }
