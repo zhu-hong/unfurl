@@ -5,6 +5,7 @@ import {
 } from '@tanstack/react-router'
 import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
+import { startChatDownloadEvents } from './lib/chat-download'
 import { startChat } from './lib/chat-session'
 import { routeTree } from './routeTree.gen'
 import './index.css'
@@ -37,6 +38,8 @@ function SplashGate() {
 
 // 长连接在应用启动时就建立，和当前路由无关；断线由模块自己重连。
 startChat()
+// 下载进度事件只挂在 Wails 运行时里，浏览器里是空操作。
+startChatDownloadEvents()
 
 createRoot(document.getElementById('root')!).render(
 	<StrictMode>

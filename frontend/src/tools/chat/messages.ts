@@ -4,13 +4,11 @@ import type { ChatEntry } from '@/lib/chat-store'
 // 相邻消息的合组窗口。超过这个间隔就断开分组，并在组前补一条时间分隔。
 export const GROUP_GAP_MS = 5 * 60 * 1000
 
-export type TextMessage = Extract<ChatMessage, { kind: 'text' }>
-
 export type MessageGroupItem = {
 	kind: 'group'
 	key: string
 	from: ChatMember
-	messages: TextMessage[]
+	messages: ChatMessage[]
 	startedAt: number
 	showTime: boolean
 }
@@ -24,11 +22,11 @@ export type ChatNoticeItem = {
 export type ChatTimelineItem = MessageGroupItem | ChatNoticeItem
 
 // buildTimeline 把消息和加入/离开提示按到达顺序铺成一条时间线。
-// 提示会打断同一发送者的分组；文件帧暂不渲染。
+// 提示会打断同一发送者的分组；文本和文件消息按同一规则合组。
 export function buildTimeline(entries: ChatEntry[]): ChatTimelineItem[] {
 	const items: ChatTimelineItem[] = []
 	let group: MessageGroupItem | null = null
-	let lastTextTs: number | null = null
+	let lastTs: number | null = null
 
 	for (const entry of entries) {
 		if (entry.kind === 'notice') {
@@ -36,14 +34,10 @@ export function buildTimeline(entries: ChatEntry[]): ChatTimelineItem[] {
 			items.push({ kind: 'notice', key: entry.id, text: entry.text })
 			continue
 		}
-		if (entry.kind !== 'text') {
-			continue
-		}
 
-		const gap =
-			lastTextTs === null ? Number.POSITIVE_INFINITY : entry.ts - lastTextTs
-		const showTime = lastTextTs === null || gap >= GROUP_GAP_MS
-		lastTextTs = entry.ts
+		const gap = lastTs === null ? Number.POSITIVE_INFINITY : entry.ts - lastTs
+		const showTime = lastTs === null || gap >= GROUP_GAP_MS
+		lastTs = entry.ts
 
 		if (group && group.from.id === entry.from.id && gap < GROUP_GAP_MS) {
 			group.messages.push(entry)

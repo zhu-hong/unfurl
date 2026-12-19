@@ -25,6 +25,16 @@ const (
 	CodeSubscriptionInvalidPage    = "subscription_invalid_page"
 	CodeSubscriptionSaveFailed     = "subscription_save_failed"
 	CodeTrackpadPermissionRequired = "trackpad_permission_required"
+	CodeFileBadRequest             = "file_bad_request"
+	CodeFileDiskFull               = "file_disk_full"
+	CodeFileUploadNotFound         = "file_upload_not_found"
+	CodeFileChunkSizeMismatch      = "file_chunk_size_mismatch"
+	CodeFileIncomplete             = "file_incomplete"
+	CodeFileHashMismatch           = "file_hash_mismatch"
+	CodeFileStorageFailed          = "file_storage_failed"
+	CodeFileNotFound               = "file_not_found"
+	CodeFileGone                   = "file_gone"
+	CodeFileRangeNotSatisfiable    = "file_range_not_satisfiable"
 	CodeInternal                   = "internal_error"
 )
 
@@ -39,6 +49,9 @@ type errorResponse struct {
 
 // abortWithError writes the protocol error envelope and stops the chain.
 func abortWithError(c *gin.Context, status int, code, message string) {
+	// Download handlers set a file Content-Type before failing; errors always
+	// speak JSON, so overwrite it instead of letting gin keep the old value.
+	c.Header("Content-Type", "application/json; charset=utf-8")
 	c.AbortWithStatusJSON(status, errorResponse{Error: errorBody{Code: code, Message: message}})
 }
 

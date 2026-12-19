@@ -20,6 +20,26 @@ function text(
 	return { id, from, ts, kind: 'text', text: value }
 }
 
+function fileMessage(
+	id: string,
+	from: ChatMember,
+	ts: number,
+	name = 'a.png',
+): ChatMessage {
+	return {
+		id,
+		from,
+		ts,
+		kind: 'file',
+		file: {
+			name,
+			size: 1,
+			mime: 'image/png',
+			url: 'https://example.com/a.png',
+		},
+	}
+}
+
 function notice(id: string, value: string): ChatEntry {
 	return { id, kind: 'notice', text: value }
 }
@@ -59,20 +79,45 @@ describe('buildTimeline', () => {
 		expect(second.showTime).toBe(true)
 	})
 
-	it('文件帧不进入时间线', () => {
-		const file: ChatMessage = {
-			id: 'f',
-			from: a,
-			ts: 0,
-			kind: 'file',
-			file: {
-				name: 'a.png',
-				size: 1,
-				mime: 'image/png',
-				url: 'https://example.com/a.png',
-			},
+	it('文件消息进入时间线，和同发送者的文本合组', () => {
+		const file = fileMessage('f', a, 60_000)
+		const items = buildTimeline([text('1', a, 0), file])
+		expect(items).toHaveLength(1)
+		const [item] = items
+		if (item.kind !== 'group') {
+			throw new Error('expected a message group')
 		}
-		expect(buildTimeline([file])).toEqual([])
+		expect(item.messages.map((message) => message.kind)).toEqual([
+			'text',
+			'file',
+		])
+		expect(item.showTime).toBe(true)
+	})
+
+	it('不同发送者的文件消息开新组但不重复时间分隔', () => {
+		const items = buildTimeline([text('1', a, 0), fileMessage('f', b, 60_000)])
+		expect(
+			items.map((item) => (item.kind === 'group' ? item.from.id : item.kind)),
+		).toEqual(['a', 'b'])
+		const second = items[1]
+		if (second.kind !== 'group') {
+			throw new Error('expected a message group')
+		}
+		expect(second.showTime).toBe(false)
+		expect(second.messages[0].kind).toBe('file')
+	})
+
+	it('文件消息间隔满 5 分钟开新组并显示时间', () => {
+		const items = buildTimeline([
+			fileMessage('f1', a, 0),
+			fileMessage('f2', a, GROUP_GAP_MS),
+		])
+		expect(items).toHaveLength(2)
+		const second = items[1]
+		if (second.kind !== 'group') {
+			throw new Error('expected a message group')
+		}
+		expect(second.showTime).toBe(true)
 	})
 
 	it('系统提示按顺序出现并打断分组', () => {

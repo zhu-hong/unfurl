@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 
+	"local/unfurl/internal/usecase/chatfile"
 	"local/unfurl/internal/usecase/subscription"
 )
 
@@ -84,6 +87,9 @@ type apiProbe struct {
 	status      int    // expected success status; 0 means 200
 	failurePath string // path for the malformed probe; empty means the same as path
 	skipFailure bool   // true when no malformed request can be built
+	// prepare runs before a success probe and returns the concrete path to
+	// request, for endpoints that need state created first.
+	prepare func(t *testing.T, engine *gin.Engine) string
 }
 
 var apiEndpoints = []apiProbe{
@@ -171,6 +177,78 @@ var apiEndpoints = []apiProbe{
 		path:   func(string) string { return "/api/trackpad/ws" },
 		want:   "upgrade",
 	},
+	{
+		method: http.MethodPost,
+		path:   func(string) string { return "/api/chat/files" },
+		body: func(string) string {
+			return `{"name":"probe.bin","size":3,"mime":"application/octet-stream","hash":"` + strings.Repeat("a", 64) + `"}`
+		},
+		want:   "json",
+		status: http.StatusCreated,
+	},
+	{
+		method: http.MethodGet,
+		path:   func(string) string { return "/api/chat/files/probe" },
+		route:  "/api/chat/files/:id",
+		prepare: func(t *testing.T, engine *gin.Engine) string {
+			return "/api/chat/files/" + probeCreateUpload(t, engine, 3)
+		},
+		want:        "json",
+		failurePath: "/api/chat/files/not-a-valid-id",
+	},
+	{
+		method: http.MethodPut,
+		path:   func(string) string { return "/api/chat/files/probe/chunks/0" },
+		route:  "/api/chat/files/:id/chunks/:index",
+		prepare: func(t *testing.T, engine *gin.Engine) string {
+			return "/api/chat/files/" + probeCreateUpload(t, engine, 3) + "/chunks/0"
+		},
+		body:        func(string) string { return "abc" },
+		want:        "empty",
+		failurePath: "/api/chat/files/not-a-valid-id/chunks/0",
+	},
+	{
+		method: http.MethodPost,
+		path:   func(string) string { return "/api/chat/files/probe/complete" },
+		route:  "/api/chat/files/:id/complete",
+		prepare: func(t *testing.T, engine *gin.Engine) string {
+			return "/api/chat/files/" + probeCreateUpload(t, engine, 0) + "/complete"
+		},
+		want:        "json",
+		failurePath: "/api/chat/files/not-a-valid-id/complete",
+	},
+	{
+		method: http.MethodDelete,
+		path:   func(string) string { return "/api/chat/files/probe" },
+		route:  "/api/chat/files/:id",
+		prepare: func(t *testing.T, engine *gin.Engine) string {
+			return "/api/chat/files/" + probeCreateUpload(t, engine, 0)
+		},
+		want:        "empty",
+		failurePath: "/api/chat/files/not-a-valid-id",
+	},
+	{
+		method: http.MethodGet,
+		path:   func(string) string { return "/api/chat/files/probe/content" },
+		route:  "/api/chat/files/:id/content",
+		prepare: func(t *testing.T, engine *gin.Engine) string {
+			return "/api/chat/files/" + probeCreateReadyFile(t, engine, "abc") + "/content"
+		},
+		want:        "raw",
+		contentType: "application/octet-stream",
+		failurePath: "/api/chat/files/not-a-valid-id/content",
+	},
+	{
+		method: http.MethodHead,
+		path:   func(string) string { return "/api/chat/files/probe/content" },
+		route:  "/api/chat/files/:id/content",
+		prepare: func(t *testing.T, engine *gin.Engine) string {
+			return "/api/chat/files/" + probeCreateReadyFile(t, engine, "abc") + "/content"
+		},
+		want:        "raw",
+		contentType: "application/octet-stream",
+		failurePath: "/api/chat/files/not-a-valid-id/content",
+	},
 }
 
 // barePath strips the query so a probe can be turned into a malformed request.
@@ -220,7 +298,11 @@ func TestAPIEndpointProtocolCoverage(t *testing.T) {
 			if p.body != nil {
 				body = strings.NewReader(p.body(upstream.URL))
 			}
-			req := httptest.NewRequest(p.method, p.path(upstream.URL), body)
+			probePath := p.path(upstream.URL)
+			if p.prepare != nil {
+				probePath = p.prepare(t, engine)
+			}
+			req := httptest.NewRequest(p.method, probePath, body)
 			if p.body != nil {
 				req.Header.Set("Content-Type", "application/json")
 			}
@@ -337,6 +419,16 @@ var protocolCodes = []string{
 	CodeSubscriptionInvalidPage,
 	CodeSubscriptionSaveFailed,
 	CodeTrackpadPermissionRequired,
+	CodeFileBadRequest,
+	CodeFileDiskFull,
+	CodeFileUploadNotFound,
+	CodeFileChunkSizeMismatch,
+	CodeFileIncomplete,
+	CodeFileHashMismatch,
+	CodeFileStorageFailed,
+	CodeFileNotFound,
+	CodeFileGone,
+	CodeFileRangeNotSatisfiable,
 	CodeInternal,
 }
 
@@ -378,6 +470,88 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 			"/api/bf/adblock/analyze?url="+url.QueryEscape(source+"/index.m3u8"), nil)
 	}
 
+	// File protocol triggers. Each one gets its own engine because a code
+	// often needs a service prepared in a specific state.
+	newFileEngine := func() (*chatfile.Service, *gin.Engine) {
+		service, err := chatfile.New(newTestBlobStore())
+		if err != nil {
+			t.Fatalf("chatfile.New: %v", err)
+		}
+		return service, NewRouter(http.NotFoundHandler(), Deps{ChatFiles: service})
+	}
+	postFile := func(engine *gin.Engine, body string) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "/api/chat/files", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		return req
+	}
+	hashA := strings.Repeat("a", 64)
+	createFile := func(service *chatfile.Service, size int64, hash string) chatfile.File {
+		t.Helper()
+		status, err := service.Create("a.bin", size, "", hash)
+		if err != nil {
+			t.Fatalf("prepare upload: %v", err)
+		}
+		return status.File
+	}
+
+	_, badRequestFileEngine := newFileEngine()
+	diskFullStore := newTestBlobStore()
+	diskFullStore.free = 1
+	diskFullService, err := chatfile.New(diskFullStore)
+	if err != nil {
+		t.Fatalf("chatfile.New disk full: %v", err)
+	}
+	diskFullFileEngine := NewRouter(http.NotFoundHandler(), Deps{ChatFiles: diskFullService})
+	_, uploadNotFoundFileEngine := newFileEngine()
+
+	chunkSizeService, chunkSizeFileEngine := newFileEngine()
+	chunkSizeFile := createFile(chunkSizeService, 3, fileSHA256("abc"))
+	incompleteService, incompleteFileEngine := newFileEngine()
+	incompleteFile := createFile(incompleteService, 3, fileSHA256("abc"))
+	notFoundService, notFoundFileEngine := newFileEngine()
+	notFoundFile := createFile(notFoundService, 1, fileSHA256("a"))
+	hashMismatchService, hashMismatchFileEngine := newFileEngine()
+	hashMismatchFile := createFile(hashMismatchService, 3, fileSHA256("other"))
+	if _, err := hashMismatchService.WriteChunk(hashMismatchFile.ID, 0, []byte("abc")); err != nil {
+		t.Fatalf("prepare hash mismatch chunk: %v", err)
+	}
+
+	rangeService, rangeFileEngine := newFileEngine()
+	rangeFile := createFile(rangeService, 1, fileSHA256("a"))
+	if _, err := rangeService.WriteChunk(rangeFile.ID, 0, []byte("a")); err != nil {
+		t.Fatalf("prepare range chunk: %v", err)
+	}
+	if _, err := rangeService.Complete(rangeFile.ID); err != nil {
+		t.Fatalf("prepare range complete: %v", err)
+	}
+	rangeRequest := httptest.NewRequest(http.MethodGet, "/api/chat/files/"+rangeFile.ID+"/content", nil)
+	rangeRequest.Header.Set("Range", "bytes=5-")
+
+	goneService, goneFileEngine := newFileEngine()
+	gonePath := filepath.Join(t.TempDir(), "gone.bin")
+	if err := os.WriteFile(gonePath, []byte("x"), 0o644); err != nil {
+		t.Fatalf("prepare gone source: %v", err)
+	}
+	goneFile, err := goneService.RegisterLinked(gonePath)
+	if err != nil {
+		t.Fatalf("prepare gone file: %v", err)
+	}
+	if err := os.WriteFile(gonePath, []byte("y"), 0o644); err != nil {
+		t.Fatalf("change gone source: %v", err)
+	}
+	changedAt := time.Now().Add(time.Hour)
+	if err := os.Chtimes(gonePath, changedAt, changedAt); err != nil {
+		t.Fatalf("touch gone source: %v", err)
+	}
+
+	storageFailStore := newTestBlobStore()
+	storageFailStore.createErr = errors.New("boom")
+	storageFailService, err := chatfile.New(storageFailStore)
+	if err != nil {
+		t.Fatalf("chatfile.New storage failure: %v", err)
+	}
+	storageFailFileEngine := NewRouter(http.NotFoundHandler(), Deps{ChatFiles: storageFailService})
+
 	triggers := []struct {
 		code   string
 		engine *gin.Engine
@@ -397,6 +571,16 @@ func TestEveryProtocolCodeIsProduced(t *testing.T) {
 		{CodeSubscriptionInvalidPage, subscriptionInvalidEngine, httptest.NewRequest(http.MethodPost, "/api/bf/subscriptions", strings.NewReader(`{"url":"https://example.com/new"}`))},
 		{CodeSubscriptionSaveFailed, subscriptionSaveEngine, httptest.NewRequest(http.MethodPost, "/api/bf/subscriptions/probe/save", nil)},
 		{CodeTrackpadPermissionRequired, permissionEngine, httptest.NewRequest(http.MethodGet, "/api/trackpad/ws", nil)},
+		{CodeFileBadRequest, badRequestFileEngine, postFile(badRequestFileEngine, `{"name":"a/b","size":1,"hash":"`+hashA+`"}`)},
+		{CodeFileDiskFull, diskFullFileEngine, postFile(diskFullFileEngine, `{"name":"a.bin","size":2,"hash":"`+hashA+`"}`)},
+		{CodeFileUploadNotFound, uploadNotFoundFileEngine, httptest.NewRequest(http.MethodGet, "/api/chat/files/not-a-valid-id", nil)},
+		{CodeFileChunkSizeMismatch, chunkSizeFileEngine, httptest.NewRequest(http.MethodPut, "/api/chat/files/"+chunkSizeFile.ID+"/chunks/0", strings.NewReader("ab"))},
+		{CodeFileIncomplete, incompleteFileEngine, httptest.NewRequest(http.MethodPost, "/api/chat/files/"+incompleteFile.ID+"/complete", nil)},
+		{CodeFileHashMismatch, hashMismatchFileEngine, httptest.NewRequest(http.MethodPost, "/api/chat/files/"+hashMismatchFile.ID+"/complete", nil)},
+		{CodeFileStorageFailed, storageFailFileEngine, postFile(storageFailFileEngine, `{"name":"a.bin","size":1,"hash":"`+hashA+`"}`)},
+		{CodeFileNotFound, notFoundFileEngine, httptest.NewRequest(http.MethodGet, "/api/chat/files/"+notFoundFile.ID+"/content", nil)},
+		{CodeFileGone, goneFileEngine, httptest.NewRequest(http.MethodGet, "/api/chat/files/"+goneFile.ID+"/content", nil)},
+		{CodeFileRangeNotSatisfiable, rangeFileEngine, rangeRequest},
 	}
 
 	produced := map[string]bool{}

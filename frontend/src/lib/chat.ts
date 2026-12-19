@@ -42,6 +42,7 @@ export type ChatOptions = {
 
 export type ChatHandle = {
 	send: (text: string) => boolean
+	sendFile: (fileId: string) => boolean
 	rename: (name: string) => void
 	close: () => void
 }
@@ -274,6 +275,20 @@ export function createChat(options: ChatOptions): ChatHandle {
 		}
 	}
 
+	// sendFile 只发文件 id；文件元数据和局域网 URL 由服务端查文件表后生成。
+	const sendFile = (fileId: string): boolean => {
+		if (fileId === '' || !socket || socket.readyState !== WebSocket.OPEN) {
+			return false
+		}
+		try {
+			socket.send(JSON.stringify({ type: 'message', kind: 'file', fileId }))
+			return true
+		} catch (error) {
+			console.warn('chat: 发送文件消息失败', error)
+			return false
+		}
+	}
+
 	// 没连上时只记下名字，下次建连或 open 时再提交。
 	const rename = (name: string) => {
 		currentName = name
@@ -299,5 +314,5 @@ export function createChat(options: ChatOptions): ChatHandle {
 
 	connect()
 
-	return { send, rename, close }
+	return { send, sendFile, rename, close }
 }

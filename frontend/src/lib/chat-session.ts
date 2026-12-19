@@ -13,6 +13,11 @@ export function sendChatMessage(text: string): boolean {
 	return handle?.send(text) ?? false
 }
 
+// 文件消息在文件 ready 之后发送，只带 fileId。
+export function sendChatFile(fileId: string): boolean {
+	return handle?.sendFile(fileId) ?? false
+}
+
 // startChat 由应用入口调用一次；重复调用是空操作。
 export function startChat(): void {
 	if (handle) {

@@ -11,18 +11,31 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/gin-gonic/gin"
 
 	"local/unfurl/internal/usecase/chat"
+	"local/unfurl/internal/usecase/chatfile"
 )
 
 // chatServer starts the real router on a real port: upgrading needs an
 // http.Hijacker, which httptest.ResponseRecorder does not provide.
 func chatServer(t *testing.T, maxClients int) (*httptest.Server, *chat.Hub) {
 	t.Helper()
-	hub := chat.NewHub(maxClients)
-	server := httptest.NewServer(NewRouter(http.NotFoundHandler(), Deps{Chat: hub}))
-	t.Cleanup(server.Close)
+	server, hub, _ := chatServerWithFiles(t, maxClients)
 	return server, hub
+}
+
+func chatServerWithFiles(t *testing.T, maxClients int) (*httptest.Server, *chat.Hub, *chatfile.Service) {
+	t.Helper()
+	hub := chat.NewHub(maxClients)
+	files := newTestChatFiles()
+	server := httptest.NewServer(NewRouter(http.NotFoundHandler(), Deps{
+		Chat:      hub,
+		ChatFiles: files,
+		LANHost:   func() (string, bool) { return "192.168.1.10", true },
+	}))
+	t.Cleanup(server.Close)
+	return server, hub, files
 }
 
 func dialChat(t *testing.T, server *httptest.Server, id, name string) *websocket.Conn {
@@ -381,5 +394,124 @@ func TestChatSocketRenameRejectsBadName(t *testing.T) {
 	msg := readFrame[messageFrame](t, a)
 	if msg.From.Name != "甲" {
 		t.Fatalf("message from = %+v, want the original name", msg.From)
+	}
+}
+
+func TestChatSocketBroadcastsFileMessages(t *testing.T) {
+	server, _, files := chatServerWithFiles(t, 20)
+
+	status, err := files.Create("截图 1.png", 5, "image/png", fileSHA256("hello"))
+	if err != nil {
+		t.Fatalf("create file: %v", err)
+	}
+	if _, err := files.WriteChunk(status.ID, 0, []byte("hello")); err != nil {
+		t.Fatalf("write chunk: %v", err)
+	}
+	if _, err := files.Complete(status.ID); err != nil {
+		t.Fatalf("complete file: %v", err)
+	}
+	uploading, err := files.Create("half.bin", 5, "", strings.Repeat("b", 64))
+	if err != nil {
+		t.Fatalf("create uploading file: %v", err)
+	}
+
+	first := dialChat(t, server, "client-a", "甲")
+	readFrame[welcomeFrame](t, first)
+	readFrame[membersFrame](t, first)
+	second := dialChat(t, server, "client-b", "乙")
+	readFrame[welcomeFrame](t, second)
+	readFrame[membersFrame](t, second)
+	readFrame[membersFrame](t, first)
+
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatalf("parse server url: %v", err)
+	}
+	wantURL := "http://192.168.1.10:" + parsed.Port() + "/api/chat/files/" + status.ID + "/content"
+
+	sendFile := func(fileID string) {
+		writeFrame(t, first, `{"type":"message","kind":"file","fileId":"`+fileID+`"}`)
+	}
+	readMessage := func(conn *websocket.Conn) messageFrame {
+		t.Helper()
+		msg := readFrame[messageFrame](t, conn)
+		if msg.Type != "message" || msg.Kind != "file" || msg.From.ID != "client-a" || msg.From.Name != "甲" {
+			t.Fatalf("file message = %+v", msg)
+		}
+		if msg.File == nil {
+			t.Fatalf("file message without file: %+v", msg)
+		}
+		return msg
+	}
+
+	sendFile(status.ID)
+	seen := make([]string, 0, 2)
+	for name, conn := range map[string]*websocket.Conn{"a": first, "b": second} {
+		msg := readMessage(conn)
+		if msg.ID == "" || msg.TS <= 0 {
+			t.Fatalf("message for %s = %+v", name, msg)
+		}
+		if msg.File.Name != "截图 1.png" || msg.File.Size != 5 || msg.File.Mime != "image/png" {
+			t.Fatalf("file for %s = %+v", name, msg.File)
+		}
+		if msg.File.URL != wantURL {
+			t.Fatalf("file url for %s = %q, want %q", name, msg.File.URL, wantURL)
+		}
+		seen = append(seen, msg.ID)
+	}
+
+	// Sending the same file again creates a second message with its own id.
+	sendFile(status.ID)
+	for name, conn := range map[string]*websocket.Conn{"a": first, "b": second} {
+		msg := readMessage(conn)
+		if msg.ID == seen[0] || msg.ID == seen[1] {
+			t.Fatalf("repeat message for %s reused id %q", name, msg.ID)
+		}
+	}
+
+	// An uploading file is not ready.
+	sendFile(uploading.ID)
+	if frame := readFrame[errorFrame](t, first); frame.Code != "chat_file_missing" {
+		t.Fatalf("uploading file error = %+v", frame)
+	}
+	// A well-formed id nobody registered is also missing.
+	sendFile(strings.Repeat("0", 32))
+	if frame := readFrame[errorFrame](t, first); frame.Code != "chat_file_missing" {
+		t.Fatalf("unknown file error = %+v", frame)
+	}
+	// A malformed id is a bad frame.
+	writeFrame(t, first, `{"type":"message","kind":"file","fileId":"nope"}`)
+	if frame := readFrame[errorFrame](t, first); frame.Code != "chat_bad_message" {
+		t.Fatalf("bad file id error = %+v", frame)
+	}
+
+	// Errors leave the connection usable.
+	writeFrame(t, first, `{"type":"message","kind":"text","text":"还在"}`)
+	if msg := readFrame[messageFrame](t, first); msg.Kind != "text" || msg.Text != "还在" {
+		t.Fatalf("message after file errors = %+v", msg)
+	}
+	readFrame[messageFrame](t, second)
+}
+
+func TestLocalFileBaseURLFallsBackToRequestHost(t *testing.T) {
+	engine := gin.New()
+	var got string
+	engine.GET("/test", func(c *gin.Context) {
+		got = localFileBaseURL(c, nil)
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "http://192.168.1.20:12138/test", nil)
+	engine.ServeHTTP(rec, req)
+	if got != "http://192.168.1.20:12138" {
+		t.Fatalf("fallback base url = %q", got)
+	}
+
+	engine2 := gin.New()
+	engine2.GET("/test", func(c *gin.Context) {
+		got = localFileBaseURL(c, func() (string, bool) { return "10.0.0.8", true })
+	})
+	engine2.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9999/test", nil))
+	if got != "http://10.0.0.8:9999" {
+		t.Fatalf("LAN base url = %q", got)
 	}
 }

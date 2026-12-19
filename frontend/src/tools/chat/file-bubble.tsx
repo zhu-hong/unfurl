@@ -1,0 +1,155 @@
+import { cn } from 'cn'
+import {
+	CircleCheck,
+	Download,
+	File as FileIcon,
+	Loader2,
+	RotateCw,
+} from 'lucide-react'
+import { Bubble, BubbleContent } from '@/components/ui/bubble'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
+import { formatBytes } from '@/lib/bytes'
+import type { ChatFile } from '@/lib/chat'
+import { startChatDownload } from '@/lib/chat-download'
+import { type DownloadTask, useChatFileStore } from '@/lib/chat-file-store'
+
+type FileBubbleProps = {
+	file: ChatFile
+	own: boolean
+}
+
+// FileBubble 是文件消息的气泡：图标、文件名、大小和按环境分支的下载操作。
+export function FileBubble({ file, own }: FileBubbleProps) {
+	const download = useChatFileStore((state) => state.downloads[file.url])
+	const inWails = typeof hasWails !== 'undefined' && hasWails
+	const percent =
+		download && download.total > 0
+			? Math.min(100, Math.round((download.received / download.total) * 100))
+			: null
+
+	return (
+		<Bubble
+			align={own ? 'end' : 'start'}
+			variant={own ? 'default' : 'muted'}
+			className="max-w-[80%]"
+		>
+			<BubbleContent className="px-2 py-1">
+				<div className="flex min-w-0 items-center gap-2">
+					<FileIcon className="size-4 shrink-0" />
+					<div className="min-w-0 flex-1">
+						<div className="truncate text-sm font-medium" title={file.name}>
+							{file.name}
+						</div>
+						<div
+							className={cn(
+								'text-xs',
+								own ? 'opacity-80' : 'text-muted-foreground',
+							)}
+						>
+							{formatBytes(file.size)}
+						</div>
+					</div>
+					{inWails ? (
+						<WailsDownloadAction file={file} own={own} download={download} />
+					) : (
+						<a
+							href={file.url}
+							download={file.name}
+							className={buttonVariants({ variant: 'outline', size: 'xs' })}
+						>
+							<Download />
+							下载
+						</a>
+					)}
+				</div>
+				{inWails && download?.state === 'downloading' && (
+					<div className="flex min-w-0 items-center gap-2 pt-1">
+						<Progress value={percent ?? 0} className="min-w-0 flex-1" />
+						<span
+							className={cn(
+								'shrink-0 text-xs tabular-nums',
+								own ? 'opacity-80' : 'text-muted-foreground',
+							)}
+						>
+							{percent !== null
+								? `${percent}%`
+								: formatBytes(download.received)}
+						</span>
+					</div>
+				)}
+				{inWails && download?.state === 'failed' && download.message && (
+					<div
+						className={cn(
+							'max-w-full break-words pt-1 text-xs',
+							own ? 'opacity-90' : 'text-destructive',
+						)}
+					>
+						{download.message}
+					</div>
+				)}
+			</BubbleContent>
+		</Bubble>
+	)
+}
+
+type WailsDownloadActionProps = {
+	file: ChatFile
+	own: boolean
+	download?: DownloadTask
+}
+
+function WailsDownloadAction({
+	file,
+	own,
+	download,
+}: WailsDownloadActionProps) {
+	if (!download) {
+		return (
+			<Button
+				type="button"
+				variant="outline"
+				size="xs"
+				onClick={() => void startChatDownload(file)}
+			>
+				<Download />
+				下载
+			</Button>
+		)
+	}
+	switch (download.state) {
+		case 'starting':
+			return (
+				<Button type="button" variant="outline" size="xs" disabled>
+					<Loader2 className="animate-spin motion-reduce:animate-none" />
+					准备中
+				</Button>
+			)
+		case 'downloading':
+			return null
+		case 'done':
+			return (
+				<span
+					className={cn(
+						'flex shrink-0 items-center gap-1 text-xs',
+						own ? 'opacity-90' : 'text-muted-foreground',
+					)}
+				>
+					<CircleCheck className="size-3.5" />
+					已保存
+				</span>
+			)
+		case 'failed':
+			return (
+				<Button
+					type="button"
+					variant="outline"
+					size="xs"
+					onClick={() => void startChatDownload(file)}
+				>
+					<RotateCw />
+					重试
+				</Button>
+			)
+	}
+}

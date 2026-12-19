@@ -16,14 +16,18 @@ import (
 	"local/unfurl/internal/platform/devtools"
 	"local/unfurl/internal/platform/filesaver"
 	"local/unfurl/internal/platform/input"
+	"local/unfurl/internal/platform/localnet"
 	"local/unfurl/internal/platform/player"
 	"local/unfurl/internal/platform/tray"
+	"local/unfurl/internal/repo/filedownload"
+	"local/unfurl/internal/repo/filestore"
 	"local/unfurl/internal/repo/remotehttp"
 	"local/unfurl/internal/repo/subscriptions"
 	"local/unfurl/internal/server"
 	"local/unfurl/internal/service"
 	"local/unfurl/internal/usecase/adblock"
 	"local/unfurl/internal/usecase/chat"
+	"local/unfurl/internal/usecase/chatfile"
 	"local/unfurl/internal/usecase/subscription"
 	"local/unfurl/internal/usecase/trackpad"
 )
@@ -134,6 +138,22 @@ func main() {
 	// 聊天室是单进程内存房间：连接、成员和消息都不落盘，重启即空。
 	chatHub := chat.NewHub(20)
 
+	// 共享文件：元数据在内存；已完成内容持久缓存，上传中的暂存放在本进程目录。
+	fileStoreRootPath := fileStoreRoot()
+	fileStore, fileErr := filestore.NewInstance(fileStoreRootPath)
+	if fileErr != nil {
+		log.Fatalf("failed to prepare file store: %v", fileErr)
+	}
+	chatFiles, chatFilesErr := chatfile.New(fileStore)
+	if chatFilesErr != nil {
+		log.Fatalf("failed to prepare chat files: %v", chatFilesErr)
+	}
+	downloader := chatfile.NewDownloader(filedownload.NewSource(), filedownload.NewSink())
+	downloader.SetListener(func(download chatfile.Download) {
+		app.Event.Emit("chat:download", service.NewDownloadEvent(download))
+	})
+	app.RegisterService(application.NewService(service.NewFile(chatFiles, downloader, app, fileStoreRootPath)))
+
 	// 触摸板只在辅助功能权限检查通过后才运行；启动时不主动弹系统授权框。
 	trackpadInput := input.New()
 	trackpadService := trackpad.New(trackpadInput)
@@ -148,16 +168,24 @@ func main() {
 		AdBlock:       adblockService,
 		Subscriptions: subscriptionService,
 		Chat:          chatHub,
+		ChatFiles:     chatFiles,
 		Trackpad:      trackpadService,
+		LANHost:       localnet.IPv4,
 	}))
 	if err := httpServer.Start(); err != nil {
 		log.Fatalf("failed to start http server: %v", err)
+	}
+	// 端口互斥证明没有别的实例还在提供文件，此时清理旧实例目录是安全的。
+	if err := fileStore.RemoveOtherInstances(); err != nil {
+		log.Printf("failed to clean old file instances: %v", err)
 	}
 
 	// Stop the HTTP service when the app quits. Wails runs shutdown hooks
 	// synchronously on the main thread, so the port is free before the process
 	// exits.
 	shutdownHTTP := func() {
+		// 停止中的下载保留 .part，下次点下载可以续传。
+		downloader.Close()
 		// WebSocket 连接是 hijack 的，http.Server.Shutdown 既不等也不关。
 		// 先让 Hub 发关闭帧，留 100ms 给帧发出，再关 HTTP。
 		if err := trackpadService.Close(); err != nil {
@@ -171,6 +199,9 @@ func main() {
 		if err := httpServer.Shutdown(ctx); err != nil {
 			log.Printf("failed to shut down http server: %v", err)
 		}
+		if err := fileStore.RemoveInstance(); err != nil {
+			log.Printf("failed to remove file instance dir: %v", err)
+		}
 	}
 	app.OnShutdown(shutdownHTTP)
 	// Also covers app.Run returning an error, where the hook may not fire.
@@ -183,6 +214,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+// fileStoreRoot 返回共享文件的根目录；进程启动后在其中建自己的实例子目录。
+func fileStoreRoot() string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		log.Printf("cannot locate cache dir, shared files fall back to temp: %v", err)
+		dir = os.TempDir()
+	}
+	return filepath.Join(dir, "Unfurl", "files")
 }
 
 // subscriptionStorePath 返回订阅 JSON 的固定位置。配置目录取不到时退回临时

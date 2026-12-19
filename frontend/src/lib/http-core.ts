@@ -40,6 +40,8 @@ const DEFAULT_MESSAGES: Required<HttpErrorMessages> = {
 export interface FetchJSONOptions {
 	timeoutMs?: number
 	messages?: HttpErrorMessages
+	// signal 让调用方取消请求，例如上传分片时取消正在传的一片。
+	signal?: AbortSignal
 }
 
 // fetchJSON 按响应协议处理超时、错误信封和 Content-Type，成功时返回业务对象
@@ -52,20 +54,37 @@ export async function fetchJSON<T>(
 	const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
 	const messages = { ...DEFAULT_MESSAGES, ...options.messages }
 	const controller = new AbortController()
-	const timer = setTimeout(() => controller.abort(), timeoutMs)
+	let timedOut = false
+	const timer = setTimeout(() => {
+		timedOut = true
+		controller.abort()
+	}, timeoutMs)
+	const external = options.signal
+	const onExternalAbort = () => controller.abort()
+	if (external) {
+		if (external.aborted) {
+			controller.abort()
+		} else {
+			external.addEventListener('abort', onExternalAbort, { once: true })
+		}
+	}
 
 	let response: Response
 	try {
 		response = await fetch(url, { ...init, signal: controller.signal })
 	} catch (cause) {
-		if (controller.signal.aborted) {
+		if (timedOut) {
 			console.warn(`请求超时（${timeoutMs}ms）：${url}`, cause)
 			throw new ApiError('timeout', messages.timeout)
+		}
+		if (external?.aborted) {
+			throw new ApiError('aborted', '请求已取消')
 		}
 		console.error(`网络请求失败：${url}`, cause)
 		throw new ApiError('network_error', messages.network)
 	} finally {
 		clearTimeout(timer)
+		external?.removeEventListener('abort', onExternalAbort)
 	}
 
 	if (!response.ok) {
@@ -113,4 +132,98 @@ export async function fetchJSON<T>(
 			response.status,
 		)
 	}
+}
+
+export type BlobUploadOptions = {
+	// signal 取消上传，XHR 会立刻 abort 并抛 ApiError('aborted')。
+	signal?: AbortSignal
+	timeoutMs?: number
+	// onProgress 报告本次请求已发字节；分片并发时由调用方汇总。
+	onProgress?: (loaded: number, total: number) => void
+}
+
+// putBlob 用 XHR 发送二进制分片。fetch 没有上传进度，所以分片上传单独走这里，
+// 错误仍按响应协议解析成 ApiError。
+export function putBlob(
+	url: string,
+	blob: Blob,
+	options: BlobUploadOptions = {},
+): Promise<void> {
+	const signal = options.signal
+	if (signal?.aborted) {
+		return Promise.reject(new ApiError('aborted', '请求已取消'))
+	}
+	return new Promise((resolve, reject) => {
+		const xhr = new XMLHttpRequest()
+		let settled = false
+		const cleanup = () => {
+			signal?.removeEventListener('abort', onAbort)
+		}
+		const settle = (fn: () => void) => {
+			if (settled) {
+				return
+			}
+			settled = true
+			cleanup()
+			fn()
+		}
+		const onAbort = () => {
+			xhr.abort()
+		}
+
+		xhr.open('PUT', url)
+		xhr.timeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+		xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+		xhr.upload.onprogress = (event) => {
+			if (event.lengthComputable) {
+				options.onProgress?.(event.loaded, event.total)
+			}
+		}
+		xhr.onload = () => {
+			if (xhr.status >= 200 && xhr.status < 300) {
+				settle(resolve)
+				return
+			}
+			let payload: ErrorPayload | undefined
+			try {
+				payload = JSON.parse(xhr.responseText) as ErrorPayload
+			} catch (cause) {
+				console.error(`上传错误响应不是合法 JSON：${url}`, cause)
+			}
+			if (payload?.error) {
+				settle(() =>
+					reject(
+						new ApiError(
+							payload?.error?.code || 'unknown_error',
+							payload?.error?.message || `请求失败（HTTP ${xhr.status}）`,
+							xhr.status,
+						),
+					),
+				)
+				return
+			}
+			settle(() =>
+				reject(
+					new ApiError(
+						'protocol_error',
+						`请求失败（HTTP ${xhr.status}）`,
+						xhr.status,
+					),
+				),
+			)
+		}
+		xhr.onerror = () => {
+			console.error(`上传网络错误：${url}`, xhr.statusText)
+			settle(() => reject(new ApiError('network_error', '网络请求失败')))
+		}
+		xhr.ontimeout = () => {
+			console.warn(`上传超时（${xhr.timeout}ms）：${url}`)
+			settle(() => reject(new ApiError('timeout', '请求超时')))
+		}
+		xhr.onabort = () => {
+			settle(() => reject(new ApiError('aborted', '请求已取消')))
+		}
+		signal?.addEventListener('abort', onAbort, { once: true })
+		xhr.send(blob)
+	})
 }

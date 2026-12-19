@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +18,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"local/unfurl/internal/usecase/chat"
+	"local/unfurl/internal/usecase/chatfile"
 )
 
 // Chat socket limits. The ping keeps a half-open WiFi connection from
@@ -29,9 +30,6 @@ const (
 	chatWriteTimeout = 5 * time.Second
 	chatReadLimit    = 8 << 10
 	chatMaxTextRunes = 2000
-	chatMaxFileURL   = 2048
-	chatMaxFileName  = 255
-	chatMaxMimeLen   = 100
 	chatSendQueue    = 32
 )
 
@@ -84,11 +82,11 @@ type errorFrame struct {
 }
 
 type incomingFrame struct {
-	Type string   `json:"type"` // "message", "ping" or "rename"
-	Kind string   `json:"kind"` // "text" or "file"
-	Text string   `json:"text"`
-	File *fileDTO `json:"file"`
-	Name string   `json:"name"` // rename only
+	Type   string `json:"type"` // "message", "ping" or "rename"
+	Kind   string `json:"kind"` // "text" or "file"
+	Text   string `json:"text"`
+	FileID string `json:"fileId"` // file messages only
+	Name   string `json:"name"`   // rename only
 }
 
 type pongFrame struct {
@@ -170,13 +168,14 @@ func chatSocket(deps Deps) gin.HandlerFunc {
 		stopPing := startChatPing(conn)
 		defer stopPing()
 
-		readChatMessages(deps.Chat, conn, ws, id, &name)
+		baseURL := localFileBaseURL(c, deps.LANHost)
+		readChatMessages(deps.Chat, deps.ChatFiles, conn, ws, id, &name, baseURL)
 	}
 }
 
 // readChatMessages reads frames until the connection ends. A bad frame gets an
 // error frame back and keeps the connection; a write failure ends the loop.
-func readChatMessages(hub *chat.Hub, conn *websocket.Conn, ws *wsConn, id string, name *string) {
+func readChatMessages(hub *chat.Hub, files *chatfile.Service, conn *websocket.Conn, ws *wsConn, id string, name *string, baseURL string) {
 	for {
 		typ, data, err := conn.Read(context.Background())
 		if err != nil {
@@ -217,9 +216,9 @@ func readChatMessages(hub *chat.Hub, conn *websocket.Conn, ws *wsConn, id string
 			}
 			continue
 		}
-		frame, ok := newMessageFrame(id, *name, incoming)
-		if !ok {
-			if !sendChatError(ws, "chat_bad_message", "消息格式不对") {
+		frame, frameErr := newMessageFrame(id, *name, incoming, files, baseURL)
+		if frameErr != nil {
+			if !sendChatError(ws, frameErr.code, frameErr.message) {
 				return
 			}
 			continue
@@ -238,9 +237,9 @@ func readChatMessages(hub *chat.Hub, conn *websocket.Conn, ws *wsConn, id string
 }
 
 // newMessageFrame validates one incoming message and fills the server-owned
-// fields. The payload is defined here, not stored or fetched: a file message
-// only carries metadata and a URL the sender vouches for.
-func newMessageFrame(id, name string, in incomingFrame) (messageFrame, bool) {
+// fields. File messages name a ready file by id; the server looks up its
+// metadata and builds the LAN URL itself.
+func newMessageFrame(id, name string, in incomingFrame, files *chatfile.Service, baseURL string) (messageFrame, *chatFrameError) {
 	frame := messageFrame{
 		Type: "message",
 		Kind: in.Kind,
@@ -249,30 +248,62 @@ func newMessageFrame(id, name string, in incomingFrame) (messageFrame, bool) {
 		TS:   time.Now().UnixMilli(),
 	}
 
-	if in.Kind != "text" {
-		return messageFrame{}, false
+	switch in.Kind {
+	case "text":
+		text := strings.TrimSpace(in.Text)
+		if text == "" || utf8.RuneCountInString(text) > chatMaxTextRunes {
+			return messageFrame{}, &chatFrameError{code: "chat_bad_message", message: "消息格式不对"}
+		}
+		frame.Text = text
+	case "file":
+		if !chatfile.ValidID(in.FileID) {
+			return messageFrame{}, &chatFrameError{code: "chat_bad_message", message: "消息格式不对"}
+		}
+		file, err := files.ReadyFile(in.FileID)
+		if err != nil {
+			return messageFrame{}, &chatFrameError{code: "chat_file_missing", message: "文件还没准备好"}
+		}
+		frame.File = &fileDTO{
+			Name: file.Name,
+			Size: file.Size,
+			Mime: file.Mime,
+			URL:  baseURL + "/api/chat/files/" + file.ID + "/content",
+		}
+	default:
+		return messageFrame{}, &chatFrameError{code: "chat_bad_message", message: "消息格式不对"}
 	}
 
-	text := strings.TrimSpace(in.Text)
-	if text == "" || utf8.RuneCountInString(text) > chatMaxTextRunes {
-		return messageFrame{}, false
-	}
-	frame.Text = text
-
-	return frame, true
+	return frame, nil
 }
 
-// validFileURL only accepts an absolute http(s) URL. The endpoint never fetches
-// it, so this is a shape check, not a reachability check.
-func validFileURL(raw string) bool {
-	if raw == "" || len(raw) > chatMaxFileURL {
-		return false
-	}
-	parsed, err := url.Parse(raw)
+// chatFrameError is a protocol error for one incoming frame.
+type chatFrameError struct {
+	code    string
+	message string
+}
+
+// localFileBaseURL builds the origin other LAN devices use to download from
+// this process. The handshake Host may be the 127.0.0.1 loopback used by the
+// Wails window, so the host comes from LANHost when available; the port still
+// comes from the request.
+func localFileBaseURL(c *gin.Context, lanHost func() (string, bool)) string {
+	host, port, err := net.SplitHostPort(c.Request.Host)
 	if err != nil {
-		return false
+		host = c.Request.Host
+		port = "80"
 	}
-	return (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
+	if port == "" {
+		port = "80"
+	}
+	if lanHost != nil {
+		if ip, ok := lanHost(); ok && ip != "" {
+			host = ip
+		}
+	}
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 // startChatPing pings the peer every chatPingInterval and closes the

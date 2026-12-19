@@ -1,10 +1,24 @@
 import { cn } from 'cn'
-import { Loader2, SendHorizontal } from 'lucide-react'
-import { type KeyboardEvent, type RefObject, useRef, useState } from 'react'
+import { Loader2, Paperclip, SendHorizontal } from 'lucide-react'
+import {
+	type ChangeEvent,
+	type KeyboardEvent,
+	type RefObject,
+	useRef,
+	useState,
+} from 'react'
 import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
 import { Textarea } from '@/components/ui/textarea'
 import { CHAT_TEXT_LIMIT, type ChatError, type ChatState } from '@/lib/chat'
+import { type UploadTask, useChatFileStore } from '@/lib/chat-file-store'
 import { restartChat, sendChatMessage } from '@/lib/chat-session'
+import {
+	cancelChatUpload,
+	pickAndSendFile,
+	retryChatUpload,
+	uploadChatFile,
+} from '@/lib/chat-upload'
 import { countChars } from './messages'
 
 // 离上限还有一段距离时不打扰，接近了才显示计数。
@@ -24,6 +38,11 @@ export function Composer({ state, error, onSent, textareaRef }: ComposerProps) {
 	const [draft, setDraft] = useState('')
 	const composing = useRef(false)
 	const compositionEndedAt = useRef(0)
+	const fileInputRef = useRef<HTMLInputElement>(null)
+	const uploads = useChatFileStore((store) => store.uploads)
+	const [picking, setPicking] = useState(false)
+	const inWails = typeof hasWails !== 'undefined' && hasWails
+	const attachDisabled = state !== 'open' || picking
 	// 触屏没有 Shift，Enter 留给换行，发送交给按钮。
 	const [enterSends] = useState(
 		() => !window.matchMedia('(pointer: coarse)').matches,
@@ -43,6 +62,27 @@ export function Composer({ state, error, onSent, textareaRef }: ComposerProps) {
 		}
 		setDraft('')
 		onSent()
+	}
+
+	const pickFile = () => {
+		if (attachDisabled) {
+			return
+		}
+		if (inWails) {
+			setPicking(true)
+			void pickAndSendFile().finally(() => setPicking(false))
+			return
+		}
+		fileInputRef.current?.click()
+	}
+
+	const onFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+		const files = Array.from(event.target.files ?? [])
+		// 清掉选择值，之后重选同一个文件也会触发 change。
+		event.target.value = ''
+		for (const file of files) {
+			uploadChatFile(file)
+		}
 	}
 
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -71,6 +111,15 @@ export function Composer({ state, error, onSent, textareaRef }: ComposerProps) {
 
 	return (
 		<div className="flex flex-col gap-1">
+			<input
+				ref={fileInputRef}
+				id="chat-file-input"
+				name="chat-files"
+				type="file"
+				multiple
+				hidden
+				onChange={onFileChange}
+			/>
 			<div className="flex min-h-5 items-center justify-between gap-3 text-xs">
 				<div className="flex min-w-0 items-center gap-1.5">
 					{state === 'closed' ? (
@@ -113,9 +162,27 @@ export function Composer({ state, error, onSent, textareaRef }: ComposerProps) {
 					</span>
 				)}
 			</div>
+			{uploads.length > 0 && <UploadList tasks={uploads} />}
 			<div className="flex items-end gap-2">
+				<Button
+					type="button"
+					size="icon"
+					variant="ghost"
+					disabled={attachDisabled}
+					onClick={pickFile}
+					aria-label="发送文件"
+					className="size-10 shrink-0"
+				>
+					{picking ? (
+						<Loader2 className="animate-spin motion-reduce:animate-none" />
+					) : (
+						<Paperclip />
+					)}
+				</Button>
 				<Textarea
 					ref={textareaRef}
+					id="chat-message-input"
+					name="message"
 					rows={1}
 					value={draft}
 					onChange={(event) => setDraft(event.target.value)}
@@ -144,6 +211,99 @@ export function Composer({ state, error, onSent, textareaRef }: ComposerProps) {
 					<SendHorizontal />
 				</Button>
 			</div>
+		</div>
+	)
+}
+
+function UploadList({ tasks }: { tasks: UploadTask[] }) {
+	return (
+		<div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
+			{tasks.map((task) => (
+				<UploadRow key={task.id} task={task} />
+			))}
+		</div>
+	)
+}
+
+function UploadRow({ task }: { task: UploadTask }) {
+	const percent =
+		task.size > 0
+			? Math.min(100, Math.round((task.loaded / task.size) * 100))
+			: task.state === 'waiting'
+				? 0
+				: 100
+	const failed = task.state === 'failed'
+	const label =
+		task.state === 'waiting'
+			? '等待中'
+			: task.state === 'hashing'
+				? `读取中 ${percent}%`
+				: task.state === 'uploading'
+					? `上传中 ${percent}%`
+					: task.state === 'finishing'
+						? '校验中…'
+						: task.state === 'ready'
+							? '待发送'
+							: '上传失败'
+	const showProgress =
+		task.state === 'hashing' ||
+		task.state === 'uploading' ||
+		task.state === 'finishing' ||
+		task.state === 'failed'
+
+	return (
+		<div className="flex flex-col gap-1 rounded-lg border border-border px-2 py-1.5 text-xs">
+			<div className="flex min-w-0 items-center gap-2">
+				<span className="min-w-0 flex-1 truncate" title={task.name}>
+					{task.name}
+				</span>
+				<span
+					className={cn(
+						'shrink-0',
+						failed ? 'text-destructive' : 'text-muted-foreground',
+					)}
+				>
+					{label}
+				</span>
+				<Button
+					type="button"
+					variant="ghost"
+					size="xs"
+					className="shrink-0"
+					onClick={() => cancelChatUpload(task.id)}
+				>
+					取消
+				</Button>
+			</div>
+			{showProgress && <Progress value={percent} />}
+			{failed && (
+				<div className="flex items-start justify-between gap-2">
+					<span className="min-w-0 break-words text-destructive">
+						{task.error ?? '上传失败'}
+					</span>
+					<Button
+						type="button"
+						variant="outline"
+						size="xs"
+						className="shrink-0"
+						onClick={() => retryChatUpload(task.id)}
+					>
+						重试
+					</Button>
+				</div>
+			)}
+			{task.state === 'ready' && (
+				<div className="flex justify-end">
+					<Button
+						type="button"
+						variant="outline"
+						size="xs"
+						onClick={() => retryChatUpload(task.id)}
+					>
+						重试
+					</Button>
+				</div>
+			)}
 		</div>
 	)
 }

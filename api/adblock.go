@@ -9,6 +9,7 @@ import (
 	"local/unfurl/internal/domain/hls"
 	"local/unfurl/internal/usecase/adblock"
 	"local/unfurl/internal/usecase/chat"
+	"local/unfurl/internal/usecase/chatfile"
 	"local/unfurl/internal/usecase/subscription"
 	"local/unfurl/internal/usecase/trackpad"
 )
@@ -18,7 +19,11 @@ type Deps struct {
 	AdBlock       *adblock.Service
 	Subscriptions *subscription.Service
 	Chat          *chat.Hub
+	ChatFiles     *chatfile.Service
 	Trackpad      *trackpad.Service
+	// LANHost returns the IPv4 other devices on the LAN can reach; when it is
+	// absent or fails, file URLs fall back to the request host.
+	LANHost func() (string, bool)
 }
 
 type statsDTO struct {

@@ -12,6 +12,7 @@ import {
 	TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { UserAvatar } from '@/components/user'
+import { FileBubble } from './file-bubble'
 import type { ChatTimelineItem } from './messages'
 import { formatDivider } from './messages'
 
@@ -73,17 +74,25 @@ export function MessageList({ items, selfId }: MessageListProps) {
 							)}
 							<MessageContent>
 								<BubbleGroup className="w-full">
-									{item.messages.map((message) => (
-										<Bubble
-											key={message.id}
-											align={own ? 'end' : 'start'}
-											variant={own ? 'default' : 'muted'}
-										>
-											<BubbleContent className="whitespace-pre-wrap px-2 py-1">
-												{message.text}
-											</BubbleContent>
-										</Bubble>
-									))}
+									{item.messages.map((message) =>
+										message.kind === 'file' ? (
+											<FileBubble
+												key={message.id}
+												file={message.file}
+												own={own}
+											/>
+										) : (
+											<Bubble
+												key={message.id}
+												align={own ? 'end' : 'start'}
+												variant={own ? 'default' : 'muted'}
+											>
+												<BubbleContent className="whitespace-pre-wrap px-2 py-1">
+													{message.text}
+												</BubbleContent>
+											</Bubble>
+										),
+									)}
 								</BubbleGroup>
 							</MessageContent>
 						</Message>
