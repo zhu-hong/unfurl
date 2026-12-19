@@ -7,6 +7,7 @@ export type MessageGroupItem = {
 	key: string
 	from: ChatMember
 	messages: ChatMessage[]
+	// Task 3 替换掉旧时间分隔线后，这两个字段一起删。
 	startedAt: number
 	showTime: boolean
 }
@@ -64,4 +65,25 @@ export function formatDivider(ts: number, now: number = Date.now()): string {
 // countChars 按 code point 数，和服务端 utf8.RuneCountInString 对齐。
 export function countChars(text: string): number {
 	return Array.from(text).length
+}
+
+export const FOLD_TEXT_CHARS = 72
+
+export function shouldFoldText(text: string): boolean {
+	return countChars(text) > FOLD_TEXT_CHARS
+}
+
+// countAfterEntry 数 anchor 之后新增的条目；anchor 被容量截掉时按当前全部算。
+export function countAfterEntry(
+	entries: readonly ChatMessage[],
+	anchorId: string | null,
+): number {
+	if (anchorId === null) {
+		return 0
+	}
+	const index = entries.findIndex((entry) => entry.id === anchorId)
+	if (index === -1) {
+		return entries.length
+	}
+	return entries.length - index - 1
 }
