@@ -2,6 +2,8 @@
 
 状态：已实施（2026-12-13）
 
+2026-12-19 更新：聊天时间线里的「X 加入了聊天 / X 离开了聊天」系统提示已删除。`members` 帧只更新成员表；成员加入、离开仍通过成员表广播和右下角面板反映。
+
 ## 意图
 
 传输层已经能连 `/api/chat/ws` 收发文本，但没有可看的界面。这一版把消息接到 `同频` 工具页：同一网段的设备打开页面，收发文字；点右下角圆点看在线成员和连接状态。只做文字，不做文件。
@@ -45,7 +47,7 @@
 
 ### 消息来源与生命周期
 
-- `chat-store` 增加 `entries`，由 `chat-session` 在收到帧时追加，保留最近 200 条；消息和系统提示共用这条时间线。
+- `chat-store` 增加 `entries`，由 `chat-session` 在收到消息帧时追加，保留最近 200 条。
 - 生命周期是本次运行：切工具页不丢，刷新或退出就空。不落盘。
 - 原因：`$toolId` 用 `Activity` 隐藏页面，隐藏时 effect 会暂停。如果由页面自己订阅，切到别的工具时收到的消息会漏掉。
 - 服务端会把消息广播回发送者，所以不做本地乐观插入；气泡等回显，`id`、`ts` 都用服务端的。
@@ -58,9 +60,6 @@
 - 时间分隔在当天显示 `HH:mm`，跨天显示 `M月D日 HH:mm`。
 - 别人只显示 24px 头像，发送人名称放在头像 hover 的 tooltip 里，不再显示名字行；头像跟在每组最后一条气泡旁，以最后一条气泡底边为基准上移 6px（`-translate-y-1.5`，跟随密度）。
 - 自己的组不显示头像和名字，靠右对齐和主色区分。
-- `members` 帧带 `notice` 时，作为独立系统条目追加，不套气泡；用 `Marker` 默认样式居中显示 `text-xs` 小字。
-- 系统提示会打断同一发送者的气泡分组，自身不带时间分隔；文案沿用服务端的「X 加入了聊天 / X 离开了聊天」。
-- 自己的上线不播报，避免每次打开应用都多一行；别人的加入/离开照常。
 
 ### 滚动
 
@@ -112,13 +111,13 @@
 - `frontend/src/tools/registry.ts`：登记 `chat` / `同频` / `近场` / `MessagesSquare` / `fill` / `hideHeader`。
 - `frontend/src/tools/chat/index.ts`：默认导出页面。
 - `frontend/src/tools/chat/chat-page.tsx`：页面结构、时间线、store 读取、滚动和空态。
-- `frontend/src/tools/chat/message-list.tsx`：分组、气泡、时间分隔、系统提示。
+- `frontend/src/tools/chat/message-list.tsx`：分组、气泡、时间分隔。
 - `frontend/src/tools/chat/composer.tsx`：输入、发送、状态行、字数。
 - `frontend/src/tools/chat/messages.ts`：时间线、分组、时间、字数的纯函数；`messages.test.ts` 是单测。
-- `frontend/src/lib/chat-buffer.ts`：消息和系统提示截断；`chat-buffer.test.ts` 是单测。
+- `frontend/src/lib/chat-buffer.ts`：消息截断；`chat-buffer.test.ts` 是单测。
 - `frontend/src/routes/tools/$toolId.tsx`：`fill` 布局和隐藏页头的分支。
-- `frontend/src/lib/chat-store.ts`：`entries`、`appendMessage` 和 `appendNotice`。
-- `frontend/src/lib/chat-session.ts`：把消息和系统提示写入 store；自己的上线提示不播报。
+- `frontend/src/lib/chat-store.ts`：`entries` 和 `appendMessage`。
+- `frontend/src/lib/chat-session.ts`：把消息写入 store。
 - `frontend/src/lib/chat.ts`：导出 `CHAT_TEXT_LIMIT`。
 - `frontend/src/components/ui/message.tsx`、`bubble.tsx`、`marker.tsx`、`empty.tsx`：shadcn 组件，由 registry 装入。
 
@@ -129,14 +128,14 @@
 - 空态显示图标、「还没有消息」和「说第一句」；点击按钮后输入框获得焦点。
 - 断线或同一身份被顶替后状态行出现错误和「重新连接」，点击后恢复。
 - 切到别的工具页，另一客户端发消息，切回来能看到，并停在底部。
-- 成员加入/离开时，列表出现一行居中小字，不是气泡。
+- 成员加入/离开只更新成员表，不在消息时间线追加提示。
 - 2000 字边界：1999 字可发，2001 字禁用；中文输入法选词按 Enter 不误发。
 - 375px 宽度下输入区可用，无横向溢出；圆点在右下角，和其他页面一致。
 - `pnpm typecheck`、`pnpm test`、`pnpm format`、`pnpm build` 全部通过，无 warning。
 
 ## 验证结果
 
-`pnpm typecheck`、`pnpm test`（43 个用例）、`pnpm format`、`pnpm build` 通过。Wails 窗口 + Node WS 客户端手动过双向收发、成员加入/离开系统小字、断线/顶号重连、切页后消息保留与滚动位置、IME、2000 字限制、375px 布局、圆点面板、头像 tooltip、明暗主题。
+`pnpm typecheck`、`pnpm test`（43 个用例）、`pnpm format`、`pnpm build` 通过。Wails 窗口 + Node WS 客户端手动过双向收发、断线/顶号重连、切页后消息保留与滚动位置、IME、2000 字限制、375px 布局、圆点面板、头像 tooltip、明暗主题。
 
 未验证：Windows 实机；真实网络闪断（用同一身份顶替覆盖了 `closed` 状态和重连路径）。
 

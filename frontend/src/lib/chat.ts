@@ -36,7 +36,7 @@ export type ChatError = {
 export type ChatOptions = {
 	name: string
 	onMessage: (message: ChatMessage) => void
-	onMembers: (members: ChatMember[], notice?: string) => void
+	onMembers: (members: ChatMember[]) => void
 	onState: (state: ChatState, error?: ChatError) => void
 }
 
@@ -50,7 +50,7 @@ export type ChatHandle = {
 // 服务端下发的帧。error 只出现在连接内的协议错误，握手失败仍是 HTTP 信封。
 type ServerFrame =
 	| { type: 'welcome'; self: ChatMember; members: ChatMember[] }
-	| { type: 'members'; members: ChatMember[]; notice?: string }
+	| { type: 'members'; members: ChatMember[] }
 	| {
 			type: 'message'
 			kind: 'text'
@@ -177,7 +177,7 @@ export function createChat(options: ChatOptions): ChatHandle {
 					options.onMembers(frame.members)
 					break
 				case 'members':
-					options.onMembers(frame.members, frame.notice)
+					options.onMembers(frame.members)
 					break
 				case 'message':
 					options.onMessage(

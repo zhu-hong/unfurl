@@ -6,6 +6,8 @@
 
 2026-12-18 更新：WebSocket 路径统一为 `/api/chat/ws`，与触摸板端点保持同一风格。
 
+2026-12-19 更新：`members` 帧去掉 `notice` 字段，加入、离开和改名只广播成员快照；聊天时间线不再追加「加入了聊天 / 离开了聊天」系统提示。
+
 ## 意图
 
 给 Unfurl 加一个局域网文本消息的传输层：同一网段的设备连 `ws://<本机IP>:12138/api/chat/ws`，进同一个房间互发文本。这一版做后端、前端连接模块和右下角连接状态点，聊天页面以后再接。
@@ -56,7 +58,7 @@
 
 ```json
 {"type":"welcome","self":{"id":"a1b2","name":"张三"},"members":[{"id":"a1b2","name":"张三"}]}
-{"type":"members","members":[...],"notice":"李四 加入了聊天"}
+{"type":"members","members":[...]}
 {"type":"message","kind":"text","id":"...","from":{"id":"a1b2","name":"张三"},"text":"你好","ts":1765300000000}
 {"type":"message","kind":"file","id":"...","from":{"id":"a1b2","name":"张三"},"file":{"name":"截图.png","size":184320,"mime":"image/png","url":"http://192.168.1.10:12138/files/abc"},"ts":1765300000000}
 {"type":"pong"}
@@ -73,7 +75,7 @@
 
 `kind` 是消息类型：下行有 `text` 和 `file`，上行只接受 `text`，其他值回 `chat_bad_message`。
 
-`rename` 只改现有连接的显示名：服务端校验 1–24 字，更新 Hub 里这条连接的名字并广播新的成员表，`notice` 留空；不重连、不新建连接。改完之后这条连接发出的消息和离开提示都用新名字。已被顶替的旧连接改名无效。
+`rename` 只改现有连接的显示名：服务端校验 1–24 字，更新 Hub 里这条连接的名字并广播新的成员表；不重连、不新建连接。改完之后这条连接发出的消息和成员表都用新名字。已被顶替的旧连接改名无效。
 
 文件消息只由服务端产生，形状是 `{"kind":"file","file":{"name","size","mime","url"}}`：`name` 是原始文件名，`size` 是字节数，`mime` 是上传时的类型，`url` 是下载地址。文件上传协议还没设计，这一版只定消息形状和这四个字段，字段约束随上传方案一起定。
 
@@ -105,7 +107,7 @@
 
 - `frontend/src/lib/chat.ts`：`createChat` 工厂，一条连接的全部状态机。
 - `frontend/src/lib/chat-session.ts`：应用级单例，`startChat()` 在 `main.tsx` 启动时调用一次，和当前路由无关；对外提供 `subscribeChatMessages`、`sendChatMessage`、`startChat`、`restartChat`、`stopChat`。
-- `frontend/src/lib/chat-store.ts`：zustand store，保存 `state`、`error`、`members`、`notice`，状态点和后续聊天页共读这一份。
+- `frontend/src/lib/chat-store.ts`：zustand store，保存 `state`、`error`、`members` 和 `entries`，状态点和聊天页共读这一份。
 - `frontend/src/components/layout/chat-status.tsx`：右下角状态点，挂在 `AppShell` 里。
 
 ```ts
@@ -120,7 +122,7 @@ export type ChatError = { code: string; message: string }
 export function createChat(options: {
   name: string
   onMessage: (message: ChatMessage) => void
-  onMembers: (members: ChatMember[], notice?: string) => void
+  onMembers: (members: ChatMember[]) => void
   onState: (state: ChatState, error?: ChatError) => void
 }): { send: (text: string) => boolean; rename: (name: string) => void; close: () => void }
 ```
@@ -159,7 +161,7 @@ export function createChat(options: {
 ## 测试
 
 - `internal/usecase/chat`：两个客户端加入后广播都能收到；`Leave` 后 `members` 不再包含；慢消费者被移出且不影响其他人；`Close` 后所有连接被关；同一 ID 重连顶替旧连接；收到消息后不保留任何副本，断开重连拿不到旧消息。
-- `api/ws_test.go`：`httptest.NewServer` + `websocket.Dial` 走真实握手，断言收到 `welcome`、发一条文字消息后双方都收到且 `kind == "text"`、缺 `kind`、未知 `kind`、空文本、超长文本、客户端发 `kind=file` 都回 `chat_bad_message` 且连接不断、`ping` 收到 `pong`、加入通知文案、一方断开后另一方收到含 `离开了聊天` 的成员帧、无 `Upgrade` 头返回 400 信封、姓名非法返回 400。
+- `api/ws_test.go`：`httptest.NewServer` + `websocket.Dial` 走真实握手，断言收到 `welcome`、发一条文字消息后双方都收到且 `kind == "text"`、缺 `kind`、未知 `kind`、空文本、超长文本、客户端发 `kind=file` 都回 `chat_bad_message` 且连接不断、`ping` 收到 `pong`、加入后成员表更新、一方断开后另一方收到更新后的成员表、成员帧不含 `notice`、无 `Upgrade` 头返回 400 信封、姓名非法返回 400。
 - 满员：连满 20 个后第 21 个收到 `chat_full` 帧和 4001 close，前 20 个不受影响。
 - `api/protocol_test.go`：`apiProbe` 增加 `want: "upgrade"`，通用循环跳过它，用真 server 断言 101。满员不产生 HTTP 错误码，`protocolCodes` 不新增。
 - 前端：`pnpm typecheck`、`pnpm format`。连接模块由右下角状态点驱动，另用 `wscat` 或临时脚本按同样的 URL 和消息格式验证，验证完删掉脚本。

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatMember, ChatMessage } from '../../lib/chat'
-import type { ChatEntry } from '../../lib/chat-store'
 import {
 	buildTimeline,
 	countChars,
@@ -40,31 +39,24 @@ function fileMessage(
 	}
 }
 
-function notice(id: string, value: string): ChatEntry {
-	return { id, kind: 'notice', text: value }
-}
-
 describe('buildTimeline', () => {
 	it('同一发送者 5 分钟内合成一组', () => {
 		const items = buildTimeline([text('1', a, 0), text('2', a, 60_000)])
 		expect(items).toHaveLength(1)
 		const [item] = items
-		if (item.kind !== 'group') {
-			throw new Error('expected a message group')
-		}
 		expect(item.showTime).toBe(true)
 		expect(item.messages).toHaveLength(2)
 	})
 
+	it('时间线条目不再带系统提示类型', () => {
+		const [item] = buildTimeline([text('1', a, 0)])
+		expect('kind' in item).toBe(false)
+	})
+
 	it('换发送者开新组但不重复时间分隔', () => {
 		const items = buildTimeline([text('1', a, 0), text('2', b, 60_000)])
-		expect(
-			items.map((item) => (item.kind === 'group' ? item.from.id : item.kind)),
-		).toEqual(['a', 'b'])
+		expect(items.map((item) => item.from.id)).toEqual(['a', 'b'])
 		const [first, second] = items
-		if (first.kind !== 'group' || second.kind !== 'group') {
-			throw new Error('expected two message groups')
-		}
 		expect(first.showTime).toBe(true)
 		expect(second.showTime).toBe(false)
 	})
@@ -73,9 +65,6 @@ describe('buildTimeline', () => {
 		const items = buildTimeline([text('1', a, 0), text('2', a, GROUP_GAP_MS)])
 		expect(items).toHaveLength(2)
 		const second = items[1]
-		if (second.kind !== 'group') {
-			throw new Error('expected a message group')
-		}
 		expect(second.showTime).toBe(true)
 	})
 
@@ -84,9 +73,6 @@ describe('buildTimeline', () => {
 		const items = buildTimeline([text('1', a, 0), file])
 		expect(items).toHaveLength(1)
 		const [item] = items
-		if (item.kind !== 'group') {
-			throw new Error('expected a message group')
-		}
 		expect(item.messages.map((message) => message.kind)).toEqual([
 			'text',
 			'file',
@@ -96,13 +82,8 @@ describe('buildTimeline', () => {
 
 	it('不同发送者的文件消息开新组但不重复时间分隔', () => {
 		const items = buildTimeline([text('1', a, 0), fileMessage('f', b, 60_000)])
-		expect(
-			items.map((item) => (item.kind === 'group' ? item.from.id : item.kind)),
-		).toEqual(['a', 'b'])
+		expect(items.map((item) => item.from.id)).toEqual(['a', 'b'])
 		const second = items[1]
-		if (second.kind !== 'group') {
-			throw new Error('expected a message group')
-		}
 		expect(second.showTime).toBe(false)
 		expect(second.messages[0].kind).toBe('file')
 	})
@@ -114,30 +95,7 @@ describe('buildTimeline', () => {
 		])
 		expect(items).toHaveLength(2)
 		const second = items[1]
-		if (second.kind !== 'group') {
-			throw new Error('expected a message group')
-		}
 		expect(second.showTime).toBe(true)
-	})
-
-	it('系统提示按顺序出现并打断分组', () => {
-		const items = buildTimeline([
-			text('1', a, 0),
-			notice('n1', '乙 加入了聊天'),
-			text('2', a, 60_000),
-		])
-		expect(items.map((item) => item.kind)).toEqual(['group', 'notice', 'group'])
-		const noticeItem = items[1]
-		if (noticeItem.kind !== 'notice') {
-			throw new Error('expected a notice')
-		}
-		expect(noticeItem.text).toBe('乙 加入了聊天')
-		const second = items[2]
-		if (second.kind !== 'group') {
-			throw new Error('expected a message group')
-		}
-		expect(second.showTime).toBe(false)
-		expect(second.messages).toHaveLength(1)
 	})
 })
 

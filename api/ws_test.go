@@ -119,9 +119,6 @@ func TestChatSocketDeliversMessages(t *testing.T) {
 	if len(seenByA.Members) != 2 {
 		t.Fatalf("members for a = %+v", seenByA.Members)
 	}
-	if seenByA.Notice != "乙 加入了聊天" {
-		t.Fatalf("join notice = %q", seenByA.Notice)
-	}
 
 	writeFrame(t, a, `{"type":"message","kind":"text","text":"你好"}`)
 
@@ -133,6 +130,51 @@ func TestChatSocketDeliversMessages(t *testing.T) {
 		if msg.TS <= 0 {
 			t.Fatalf("message ts = %d", msg.TS)
 		}
+	}
+}
+
+func TestChatSocketMembersFramesOmitNotice(t *testing.T) {
+	server, _ := chatServer(t, 20)
+
+	a := dialChat(t, server, "client-a", "甲")
+	readFrame[welcomeFrame](t, a)
+	assertMembersFrameWithoutNotice(t, a, 1)
+
+	b := dialChat(t, server, "client-b", "乙")
+	readFrame[welcomeFrame](t, b)
+	assertMembersFrameWithoutNotice(t, b, 2)
+	assertMembersFrameWithoutNotice(t, a, 2)
+
+	writeFrame(t, a, `{"type":"rename","name":"甲改"}`)
+	assertMembersFrameWithoutNotice(t, a, 2)
+	assertMembersFrameWithoutNotice(t, b, 2)
+
+	if err := b.Close(websocket.StatusNormalClosure, ""); err != nil {
+		t.Fatalf("close b: %v", err)
+	}
+	assertMembersFrameWithoutNotice(t, a, 1)
+}
+
+func assertMembersFrameWithoutNotice(t *testing.T, conn *websocket.Conn, want int) {
+	t.Helper()
+	raw := readFrame[map[string]json.RawMessage](t, conn)
+	if notice, ok := raw["notice"]; ok {
+		t.Fatalf("members frame has notice = %s", notice)
+	}
+
+	data, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatalf("encode members frame: %v", err)
+	}
+	var frame membersFrame
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatalf("decode members frame: %v", err)
+	}
+	if frame.Type != "members" {
+		t.Fatalf("frame type = %q, want members", frame.Type)
+	}
+	if len(frame.Members) != want {
+		t.Fatalf("members = %+v, want %d", frame.Members, want)
 	}
 }
 
@@ -289,7 +331,7 @@ func TestChatSocketPingPong(t *testing.T) {
 	}
 }
 
-func TestChatSocketLeaveNotice(t *testing.T) {
+func TestChatSocketLeaveUpdatesMembers(t *testing.T) {
 	server, _ := chatServer(t, 20)
 
 	a := dialChat(t, server, "client-a", "甲")
@@ -308,9 +350,6 @@ func TestChatSocketLeaveNotice(t *testing.T) {
 	left := readFrame[membersFrame](t, a)
 	if len(left.Members) != 1 || left.Members[0].Name != "甲" {
 		t.Fatalf("members after leave = %+v", left.Members)
-	}
-	if left.Notice != "乙 离开了聊天" {
-		t.Fatalf("notice = %q", left.Notice)
 	}
 }
 
@@ -353,9 +392,6 @@ func TestChatSocketRename(t *testing.T) {
 
 	for name, conn := range map[string]*websocket.Conn{"a": a, "b": b} {
 		frame := readFrame[membersFrame](t, conn)
-		if frame.Notice != "" {
-			t.Fatalf("rename notice for %s = %q, want none", name, frame.Notice)
-		}
 		renamed := false
 		for _, member := range frame.Members {
 			if member.ID == "client-a" && member.Name == "甲改" {

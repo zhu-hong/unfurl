@@ -54,7 +54,6 @@ type welcomeFrame struct {
 type membersFrame struct {
 	Type    string      `json:"type"` // "members"
 	Members []memberDTO `json:"members"`
-	Notice  string      `json:"notice,omitempty"`
 }
 
 type messageFrame struct {
@@ -129,7 +128,7 @@ func chatSocket(deps Deps) gin.HandlerFunc {
 
 		ws := newWSConn(conn)
 
-		members, replaced, err := deps.Chat.Join(id, name, ws)
+		members, _, err := deps.Chat.Join(id, name, ws)
 		if err != nil {
 			// 满员不靠握手状态码：浏览器读不到它，只能收帧。
 			writeChatError(conn, "chat_full", "房间已满")
@@ -146,7 +145,7 @@ func chatSocket(deps Deps) gin.HandlerFunc {
 		defer func() {
 			left, changed := deps.Chat.Leave(id, ws)
 			if changed {
-				broadcastMembers(deps.Chat, left, name+" 离开了聊天")
+				broadcastMembers(deps.Chat, left)
 			}
 		}()
 
@@ -159,11 +158,7 @@ func chatSocket(deps Deps) gin.HandlerFunc {
 			return
 		}
 
-		notice := ""
-		if !replaced {
-			notice = name + " 加入了聊天"
-		}
-		broadcastMembers(deps.Chat, members, notice)
+		broadcastMembers(deps.Chat, members)
 
 		stopPing := startChatPing(conn)
 		defer stopPing()
@@ -212,7 +207,7 @@ func readChatMessages(hub *chat.Hub, files *chatfile.Service, conn *websocket.Co
 			members, changed := hub.Rename(id, ws, next)
 			if changed {
 				*name = next
-				broadcastMembers(hub, members, "")
+				broadcastMembers(hub, members)
 			}
 			continue
 		}
@@ -231,7 +226,7 @@ func readChatMessages(hub *chat.Hub, files *chatfile.Service, conn *websocket.Co
 
 		members, changed := hub.Broadcast(payload)
 		if changed {
-			broadcastMembers(hub, members, "")
+			broadcastMembers(hub, members)
 		}
 	}
 }
@@ -396,11 +391,10 @@ func (w *wsConn) writeLoop() {
 
 // broadcastMembers fans the member list out to the room. A drop it triggers is
 // picked up by the next broadcast, so the result is deliberately ignored here.
-func broadcastMembers(hub *chat.Hub, members []chat.Member, notice string) {
+func broadcastMembers(hub *chat.Hub, members []chat.Member) {
 	payload := encodeFrame(membersFrame{
 		Type:    "members",
 		Members: membersToDTO(members),
-		Notice:  notice,
 	})
 	if payload == nil {
 		return

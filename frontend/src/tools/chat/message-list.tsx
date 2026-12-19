@@ -13,11 +13,11 @@ import {
 } from '@/components/ui/tooltip'
 import { UserAvatar } from '@/components/user'
 import { FileBubble } from './file-bubble'
-import type { ChatTimelineItem } from './messages'
+import type { MessageGroupItem } from './messages'
 import { formatDivider } from './messages'
 
 type MessageListProps = {
-	items: ChatTimelineItem[]
+	items: MessageGroupItem[]
 	selfId: string
 }
 
@@ -25,17 +25,6 @@ export function MessageList({ items, selfId }: MessageListProps) {
 	return (
 		<div className="flex flex-col gap-4">
 			{items.map((item) => {
-				if (item.kind === 'notice') {
-					return (
-						<Marker
-							key={item.key}
-							className="justify-center text-center text-xs"
-						>
-							{item.text}
-						</Marker>
-					)
-				}
-
 				const own = item.from.id === selfId
 
 				return (
