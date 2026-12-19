@@ -257,12 +257,13 @@
 
 ## 验证结果（2026-12-19）
 
-- `cd frontend && pnpm format && pnpm typecheck && pnpm test && pnpm build` 通过。3 轮改动后的全量测试均为 20 个文件、136 个用例通过，构建输出客户端与 player 两套产物；`git diff --check` 无输出。Vitest stderr 仍有 `chat-upload.test.ts` 的失败分支刻意打印的 console.warn（改动前基线相同），没有新增 warning。
+- `cd frontend && pnpm format && pnpm typecheck && pnpm test && pnpm build` 通过。各轮改动后的全量测试通过，最终 20 个文件、138 个用例全过（含新增的两条 `stableGroupKeys` 回归测试），构建输出客户端与 player 两套产物；`git diff --check` 无输出。Vitest stderr 仍有 `chat-upload.test.ts` 的失败分支刻意打印的 console.warn（改动前基线相同），没有新增 warning。
 - Chrome headless（CDP）以 1000×702 和 375×844 实查浅色／深色、comfortable／compact、`data-radius=none`；`document.documentElement.scrollWidth` 与 `innerWidth` 相等，没有横向溢出。气泡小尾角只在组末，文件气泡没有折角，收到／发出的纸墨底色分别为 card／foreground。
 - 示例数据下 9 个气泡、7 组、7 个组末元信息、7 个文字折角；文件下载 `<a download>` 有 `aria-label="下载：文件名"`。跨天时间走现有 `formatDivider` 的 `12月18日 13:53` 格式。上传纸签的 uploading、failed、ready 三种状态正确显示类型签、文件名、大小、进度／错误、取消和重试入口。
 - 空态显示待机波、「还没有消息」「说第一句」，按钮聚焦 `chat-message-input`；有第一句草稿时空态仍在。信号带随已连接／连接中／草稿／清空变 flowing、idle、active、idle；2000 字可发，2001 字禁用并显示 `2001 / 2000`。Enter 发送成功后草稿清空并出现回显，Shift+Enter 和 IME 组字期间不放行且保留草稿；断线时发送失败，草稿和原先的 11 条消息都在，重连后状态恢复 open。
 - 上翻后追加两条显示「2 条新消息」，aria-label 同步；点击后 50ms 采样显示 scrollTop 从 0 平滑到 380、到顶前按钮始终不再出现（20 次采样均为 false），用户再次上翻计数从 0 开始，贴底新增自动滚到底且不计数。减动效模拟下 `matchMedia('(prefers-reduced-motion: reduce)').matches === true`，信号带 active 时 `document.getAnimations()` 为空，回到底部一次到达。
 - 中英文切页检查：从同频切到触摸板再切回，上翻 scrollTop=80 与长文折叠状态保留。实查曾发现 Activity 隐藏／显示会重播 CSS 入场、计数入场和发送扫波；已用 `useMessageEnterClass`（入场类播完移除）、一次性计数状态和扫波 480ms 清除修复并复测，切回后没有正在运行的 `chat-*` 动画。新消息仍先有 1 个正在运行的 `chat-message-in`，700ms 后为 0。
 - 在 Wails dev 窗口重载后，用第二个 WebSocket 客户端发送文字，窗口收到并渲染出 1 个气泡、1 个折角、1 个组末元信息。
+- 最终独立评审发现的 Important 问题已修复并复测：空草稿时 InputGroup 的 opacity 从 0.5 修回 1（有草稿／清空都是 1）；平滑回到底部被用户上滚打断后，按钮恢复「回到底部」，后续追加只显示「回到底部，1 条新消息」，视口仍停在 19 而不是被拽到底；200 条缓冲挤掉组首后 `stableGroupKeys` 保持组 key，追加只新增 1 个入场动画（修复前是 200 个），折叠状态保留。`stableGroupKeys` 的 2 条单测按 RED→GREEN 新增。
 
 未实测：Windows 实机；Wails 原生下载的开始、进度、已保存、失败重试状态没有逐个点完（相关分支沿用原代码，只改样式并有类型检查）。
