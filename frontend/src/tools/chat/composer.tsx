@@ -4,6 +4,7 @@ import {
 	type ChangeEvent,
 	type KeyboardEvent,
 	type RefObject,
+	useEffect,
 	useRef,
 	useState,
 } from 'react'
@@ -50,6 +51,15 @@ export function Composer({ state, error, onSent, textareaRef }: ComposerProps) {
 	const uploads = useChatFileStore((store) => store.uploads)
 	const [picking, setPicking] = useState(false)
 	const [burst, setBurst] = useState(0)
+
+	useEffect(() => {
+		if (burst === 0) {
+			return
+		}
+		const timer = window.setTimeout(() => setBurst(0), 480)
+		return () => window.clearTimeout(timer)
+	}, [burst])
+
 	const inWails = typeof hasWails !== 'undefined' && hasWails
 	const attachDisabled = state !== 'open' || picking
 	// 触屏没有 Shift，Enter 留给换行，发送交给按钮。

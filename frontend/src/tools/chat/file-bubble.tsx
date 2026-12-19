@@ -9,6 +9,7 @@ import { startChatDownload } from '@/lib/chat-download'
 import { type DownloadTask, useChatFileStore } from '@/lib/chat-file-store'
 import { FileTag } from './file-badge'
 import { fileExtensionTag, fileKind } from './file-kind'
+import { useMessageEnterClass } from './use-message-enter'
 
 const fileActionClass =
 	'h-7 w-7 rounded-full border border-current/20 bg-transparent text-current hover:bg-current/10 hover:text-current'
@@ -29,12 +30,13 @@ export function FileBubble({ file, own, tail }: FileBubbleProps) {
 			: null
 	const kind = fileKind(file.name, file.mime)
 	const tag = fileExtensionTag(file.name)
+	const enterClass = useMessageEnterClass()
 
 	return (
 		<Bubble
 			align={own ? 'end' : 'start'}
 			variant={own ? 'ink' : 'paper'}
-			className="motion-safe:animate-[chat-message-in_460ms_cubic-bezier(0.22,0.82,0.26,1)_both] max-w-[82%]"
+			className={cn(enterClass, 'max-w-[82%]')}
 		>
 			<BubbleContent
 				className={cn(

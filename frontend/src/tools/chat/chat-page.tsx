@@ -1,3 +1,4 @@
+import { cn } from 'cn'
 import { ArrowDown } from 'lucide-react'
 import {
 	useCallback,
@@ -39,8 +40,11 @@ export function ChatPage() {
 	const returningRef = useRef(false)
 	const [atBottom, setAtBottom] = useState(true)
 	const [newCount, setNewCount] = useState(0)
+	const [countEntering, setCountEntering] = useState(false)
+	const countEnteredRef = useRef(false)
 	const composerRef = useRef<HTMLTextAreaElement>(null)
 	const lastEntryId = entries.length > 0 ? entries[entries.length - 1].id : null
+	const hasTimeline = timeline.length > 0
 
 	const scrollToBottom = useCallback(() => {
 		const viewport = viewportRef.current
@@ -116,6 +120,22 @@ export function ChatPage() {
 		}
 		setNewCount(countAfterEntry(entries, anchorIdRef.current))
 	}, [atBottom, entries, lastEntryId])
+
+	useEffect(() => {
+		if (atBottom || !hasTimeline) {
+			countEnteredRef.current = false
+			setCountEntering(false)
+			return
+		}
+		if (countEnteredRef.current) {
+			setCountEntering(false)
+			return
+		}
+		countEnteredRef.current = true
+		setCountEntering(true)
+		const timer = window.setTimeout(() => setCountEntering(false), 220)
+		return () => window.clearTimeout(timer)
+	}, [atBottom, hasTimeline])
 
 	// 挂载和 Activity 复显时回到原来的位置：贴底的回到底，上翻的回原处。
 	// 复显时 Chromium 会把 display:none 期间的 scrollTop 归零，不能指望浏览器自己保留。
@@ -197,7 +217,11 @@ export function ChatPage() {
 					<Button
 						variant="outline"
 						size="sm"
-						className="absolute right-4 bottom-3 gap-1.5 rounded-full shadow-sm motion-safe:animate-[chat-count-in_180ms_ease-out_both]"
+						className={cn(
+							'absolute right-4 bottom-3 gap-1.5 rounded-full shadow-sm',
+							countEntering &&
+								'motion-safe:animate-[chat-count-in_180ms_ease-out_both]',
+						)}
 						aria-label={
 							newCount > 0 ? `回到底部，${newCount} 条新消息` : '回到底部'
 						}

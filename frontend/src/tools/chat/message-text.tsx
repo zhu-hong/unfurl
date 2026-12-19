@@ -5,6 +5,7 @@ import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import { Button } from '@/components/ui/button'
 import type { ChatMessage } from '@/lib/chat'
 import { shouldFoldText } from './messages'
+import { useMessageEnterClass } from './use-message-enter'
 
 type TextMessageProps = {
 	message: Extract<ChatMessage, { kind: 'text' }>
@@ -16,12 +17,13 @@ export function TextMessage({ message, own, tail }: TextMessageProps) {
 	const textId = useId()
 	const [folded, setFolded] = useState(false)
 	const foldable = shouldFoldText(message.text)
+	const enterClass = useMessageEnterClass()
 
 	return (
 		<Bubble
 			align={own ? 'end' : 'start'}
 			variant={own ? 'ink' : 'paper'}
-			className="motion-safe:animate-[chat-message-in_460ms_cubic-bezier(0.22,0.82,0.26,1)_both] max-w-[82%]"
+			className={cn(enterClass, 'max-w-[82%]')}
 		>
 			<span
 				aria-hidden="true"
