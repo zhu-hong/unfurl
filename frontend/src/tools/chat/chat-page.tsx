@@ -38,6 +38,7 @@ export function ChatPage() {
 	const savedTopRef = useRef(0)
 	const anchorIdRef = useRef<string | null>(null)
 	const returningRef = useRef(false)
+	const lastReturnTopRef = useRef(0)
 	const [atBottom, setAtBottom] = useState(true)
 	const [newCount, setNewCount] = useState(0)
 	const [countEntering, setCountEntering] = useState(false)
@@ -68,6 +69,7 @@ export function ChatPage() {
 		anchorIdRef.current = lastEntryId
 		setAtBottom(true)
 		setNewCount(0)
+		lastReturnTopRef.current = viewport.scrollTop
 
 		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
 			returningRef.current = false
@@ -91,12 +93,20 @@ export function ChatPage() {
 		savedTopRef.current = viewport.scrollTop
 
 		if (returningRef.current) {
+			const previousTop = lastReturnTopRef.current
+			lastReturnTopRef.current = viewport.scrollTop
 			if (near) {
 				returningRef.current = false
 				stickRef.current = true
 				anchorIdRef.current = lastEntryId
 				setAtBottom(true)
 				setNewCount(0)
+			} else if (viewport.scrollTop < previousTop) {
+				// 平滑返回途中用户往上滚：立刻按离底处理，下一条消息不能把人拽回底部。
+				returningRef.current = false
+				stickRef.current = false
+				anchorIdRef.current = lastEntryId
+				setAtBottom(false)
 			}
 			return
 		}
@@ -136,6 +146,28 @@ export function ChatPage() {
 		const timer = window.setTimeout(() => setCountEntering(false), 220)
 		return () => window.clearTimeout(timer)
 	}, [atBottom, hasTimeline])
+
+	useEffect(() => {
+		const viewport = viewportRef.current
+		if (!viewport) {
+			return
+		}
+		const onScrollEnd = () => {
+			if (!returningRef.current) {
+				return
+			}
+			const near =
+				viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <
+				STICK_THRESHOLD
+			returningRef.current = false
+			stickRef.current = near
+			anchorIdRef.current = lastEntryId
+			setAtBottom(near)
+			setNewCount(near ? 0 : countAfterEntry(entries, lastEntryId))
+		}
+		viewport.addEventListener('scrollend', onScrollEnd)
+		return () => viewport.removeEventListener('scrollend', onScrollEnd)
+	}, [entries, lastEntryId])
 
 	// 挂载和 Activity 复显时回到原来的位置：贴底的回到底，上翻的回原处。
 	// 复显时 Chromium 会把 display:none 期间的 scrollTop 归零，不能指望浏览器自己保留。

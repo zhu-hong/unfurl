@@ -8,6 +8,7 @@ import {
 	formatDivider,
 	GROUP_GAP_MS,
 	shouldFoldText,
+	stableGroupKeys,
 } from './messages'
 
 const a: ChatMember = { id: 'a', name: '甲' }
@@ -140,5 +141,34 @@ describe('countAfterEntry', () => {
 
 	it('没有 anchor 时不计', () => {
 		expect(countAfterEntry(entries, null)).toBe(0)
+	})
+})
+
+describe('stableGroupKeys', () => {
+	it('缓冲挤掉组首消息后，整组的 key 不变', () => {
+		const entries = Array.from({ length: 200 }, (_, index) =>
+			text(`m${index}`, a, index * 1000),
+		)
+		const before = stableGroupKeys(buildTimeline(entries), new Map())
+		expect(before.keys).toEqual(['m0'])
+		const after = stableGroupKeys(
+			buildTimeline([...entries.slice(1), text('new', a, 200_000)]),
+			before.lookup,
+		)
+		expect(after.keys).toEqual(before.keys)
+	})
+
+	it('已有的组保留 key，新组拿到新 key', () => {
+		const first = stableGroupKeys(
+			buildTimeline([text('a1', a, 0), text('a2', a, 1000)]),
+			new Map(),
+		)
+		const next = stableGroupKeys(
+			buildTimeline([text('a2', a, 1000), text('b1', b, 2000)]),
+			first.lookup,
+		)
+		expect(next.keys[0]).toBe(first.keys[0])
+		expect(next.keys[1]).toBe('b1')
+		expect(next.lookup.get('a2')).toBe(first.keys[0])
 	})
 })

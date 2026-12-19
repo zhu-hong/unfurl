@@ -183,7 +183,7 @@ export function Composer({ state, error, onSent, textareaRef }: ComposerProps) {
 				)}
 			</div>
 			{uploads.length > 0 && <UploadList tasks={uploads} />}
-			<InputGroup className="h-auto flex-col items-stretch gap-0 rounded-3xl bg-card px-2.5 py-2 text-card-foreground shadow-sm">
+			<InputGroup className="h-auto flex-col items-stretch gap-0 rounded-3xl bg-card px-2.5 py-2 text-card-foreground shadow-sm has-disabled:bg-card has-disabled:opacity-100 dark:has-disabled:bg-card">
 				<SignalBand
 					state={state}
 					draftCount={count}

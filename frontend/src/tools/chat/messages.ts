@@ -81,3 +81,35 @@ export function countAfterEntry(
 	}
 	return entries.length - index - 1
 }
+
+export type StableGroupKeys = {
+	keys: string[]
+	lookup: Map<string, string>
+}
+
+// 缓冲截断会换掉组首消息；把上一轮的组 key 按消息 id 续到现有组上，
+// 避免 MessageGroup 的 key 变化把整组旧气泡重挂载。
+export function stableGroupKeys(
+	items: readonly MessageGroupItem[],
+	previous: ReadonlyMap<string, string>,
+): StableGroupKeys {
+	const keys: string[] = []
+	const lookup = new Map<string, string>()
+
+	for (const item of items) {
+		let key = item.key
+		for (const message of item.messages) {
+			const previousKey = previous.get(message.id)
+			if (previousKey !== undefined) {
+				key = previousKey
+				break
+			}
+		}
+		keys.push(key)
+		for (const message of item.messages) {
+			lookup.set(message.id, key)
+		}
+	}
+
+	return { keys, lookup }
+}
