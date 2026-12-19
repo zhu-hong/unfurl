@@ -1,6 +1,10 @@
 import { cn } from 'cn'
+import { ChevronDown, ChevronUp } from 'lucide-react'
+import { useId, useState } from 'react'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
+import { Button } from '@/components/ui/button'
 import type { ChatMessage } from '@/lib/chat'
+import { shouldFoldText } from './messages'
 
 type TextMessageProps = {
 	message: Extract<ChatMessage, { kind: 'text' }>
@@ -9,6 +13,10 @@ type TextMessageProps = {
 }
 
 export function TextMessage({ message, own, tail }: TextMessageProps) {
+	const textId = useId()
+	const [folded, setFolded] = useState(false)
+	const foldable = shouldFoldText(message.text)
+
 	return (
 		<Bubble
 			align={own ? 'end' : 'start'}
@@ -30,12 +38,39 @@ export function TextMessage({ message, own, tail }: TextMessageProps) {
 			</span>
 			<BubbleContent
 				className={cn(
-					'whitespace-pre-wrap rounded-3xl px-4 py-2.5 pr-7 text-base leading-[1.78]',
+					'rounded-3xl px-4 py-2.5 pr-7 text-base leading-[1.78]',
 					'rounded-tr-none',
 					tail && (own ? 'rounded-br-sm' : 'rounded-bl-sm'),
 				)}
 			>
-				{message.text}
+				<div
+					id={textId}
+					className={cn(
+						'whitespace-pre-wrap',
+						folded && 'line-clamp-2 overflow-hidden',
+					)}
+				>
+					{message.text}
+				</div>
+				{foldable && (
+					<Button
+						type="button"
+						variant="ghost"
+						size="xs"
+						data-slot="message-fold-toggle"
+						aria-expanded={!folded}
+						aria-controls={textId}
+						className="mt-1.5 h-auto justify-start gap-1 px-0 py-0 text-xs text-inherit underline-offset-4 hover:bg-transparent hover:text-inherit hover:underline aria-expanded:bg-transparent aria-expanded:text-inherit"
+						onClick={() => setFolded((value) => !value)}
+					>
+						{folded ? (
+							<ChevronDown aria-hidden="true" />
+						) : (
+							<ChevronUp aria-hidden="true" />
+						)}
+						{folded ? '展开全文' : '折起来'}
+					</Button>
+				)}
 			</BubbleContent>
 		</Bubble>
 	)
