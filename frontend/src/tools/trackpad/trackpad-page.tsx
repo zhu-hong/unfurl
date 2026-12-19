@@ -7,6 +7,7 @@ import {
 	ShieldAlert,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import useSWR from 'swr'
 import { Button } from '@/components/ui/button'
 import {
 	Empty,
@@ -55,31 +56,42 @@ export function TrackpadPage() {
 	const [busy, setBusy] = useState<Busy>(null)
 	const [error, setError] = useState<string>()
 
+	const {
+		data: checkStatus,
+		error: checkError,
+		isValidating,
+	} = useSWR<TrackpadStatus>(
+		'/api/trackpad/check',
+		() => checkTrackpadPermission(),
+		{
+			// 工具切走时会卸载，回来必须重新查；默认的 2 秒去重窗口
+			// 会吞掉短时间内再次进入的检查。StrictMode 的同一次挂载
+			// 仍会共享同一个在途请求，不会重复发 POST。
+			dedupingInterval: 0,
+			// 只在进入页面和手动点「我已授权」时检查，网络恢复不算入口。
+			revalidateOnReconnect: false,
+		},
+	)
+
 	useEffect(() => {
-		let active = true
-		const run = async () => {
-			try {
-				const status = await checkTrackpadPermission()
-				if (!active) {
-					return
-				}
-				const next = entryPhase(status)
-				setPhase(next.phase)
-				setError(next.error)
-			} catch (cause) {
-				if (!active) {
-					return
-				}
-				console.error('检查触摸板权限失败', cause)
-				setError(cause instanceof Error ? cause.message : '检查权限失败')
-				setPhase('error')
-			}
+		if (isValidating) {
+			return
 		}
-		void run()
-		return () => {
-			active = false
+		if (checkError) {
+			console.error('检查触摸板权限失败', checkError)
+			setError(
+				checkError instanceof Error ? checkError.message : '检查权限失败',
+			)
+			setPhase('error')
+			return
 		}
-	}, [])
+		if (!checkStatus) {
+			return
+		}
+		const next = entryPhase(checkStatus)
+		setPhase(next.phase)
+		setError(next.error)
+	}, [checkError, checkStatus, isValidating])
 
 	const retry = async () => {
 		setPhase('checking')
