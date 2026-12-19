@@ -406,6 +406,23 @@ html[data-sidebar-resizing="true"] [data-slot="sidebar-container"] {
 	animation: chat-signal-sweep 420ms cubic-bezier(0.22, 0.82, 0.26, 1) both;
 }
 
+.chat-fold-paper,
+.chat-fold-ink {
+	filter: drop-shadow(0 1px 1px var(--shadow-color));
+}
+
+.chat-fold-paper {
+	background-image: linear-gradient(225deg, var(--fold), var(--fold-deep));
+}
+
+.chat-fold-ink {
+	background-image: linear-gradient(
+		225deg,
+		var(--fold-out),
+		var(--fold-out-deep)
+	);
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.chat-signal-flowline {
 		animation: none;

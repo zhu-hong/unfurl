@@ -7,9 +7,6 @@ export type MessageGroupItem = {
 	key: string
 	from: ChatMember
 	messages: ChatMessage[]
-	// Task 3 替换掉旧时间分隔线后，这两个字段一起删。
-	startedAt: number
-	showTime: boolean
 }
 
 // buildTimeline 把消息按到达顺序铺成一条时间线，文本和文件消息按同一规则合组。
@@ -20,7 +17,6 @@ export function buildTimeline(entries: ChatMessage[]): MessageGroupItem[] {
 
 	for (const entry of entries) {
 		const gap = lastTs === null ? Number.POSITIVE_INFINITY : entry.ts - lastTs
-		const showTime = lastTs === null || gap >= GROUP_GAP_MS
 		lastTs = entry.ts
 
 		if (group && group.from.id === entry.from.id && gap < GROUP_GAP_MS) {
@@ -32,8 +28,6 @@ export function buildTimeline(entries: ChatMessage[]): MessageGroupItem[] {
 			key: entry.id,
 			from: entry.from,
 			messages: [entry],
-			startedAt: entry.ts,
-			showTime,
 		}
 		items.push(group)
 	}

@@ -17,10 +17,11 @@ import { type DownloadTask, useChatFileStore } from '@/lib/chat-file-store'
 type FileBubbleProps = {
 	file: ChatFile
 	own: boolean
+	tail: boolean
 }
 
 // FileBubble 是文件消息的气泡：图标、文件名、大小和按环境分支的下载操作。
-export function FileBubble({ file, own }: FileBubbleProps) {
+export function FileBubble({ file, own, tail }: FileBubbleProps) {
 	const download = useChatFileStore((state) => state.downloads[file.url])
 	const inWails = typeof hasWails !== 'undefined' && hasWails
 	const percent =
@@ -31,10 +32,15 @@ export function FileBubble({ file, own }: FileBubbleProps) {
 	return (
 		<Bubble
 			align={own ? 'end' : 'start'}
-			variant={own ? 'default' : 'muted'}
-			className="max-w-[80%]"
+			variant={own ? 'ink' : 'paper'}
+			className="motion-safe:animate-[chat-message-in_460ms_cubic-bezier(0.22,0.82,0.26,1)_both] max-w-[82%]"
 		>
-			<BubbleContent className="px-2 py-1">
+			<BubbleContent
+				className={cn(
+					'rounded-3xl px-4 py-2.5',
+					tail && (own ? 'rounded-br-sm' : 'rounded-bl-sm'),
+				)}
+			>
 				<div className="flex min-w-0 items-center gap-2">
 					<FileIcon className="size-4 shrink-0" />
 					<div className="min-w-0 flex-1">

@@ -1,9 +1,9 @@
-import { Bubble, BubbleContent, BubbleGroup } from '@/components/ui/bubble'
-import { Marker, MarkerContent } from '@/components/ui/marker'
+import { BubbleGroup } from '@/components/ui/bubble'
 import {
 	Message,
 	MessageAvatar,
 	MessageContent,
+	MessageFooter,
 	MessageGroup,
 } from '@/components/ui/message'
 import {
@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/tooltip'
 import { UserAvatar } from '@/components/user'
 import { FileBubble } from './file-bubble'
+import { TextMessage } from './message-text'
 import type { MessageGroupItem } from './messages'
 import { formatDivider } from './messages'
 
@@ -23,21 +24,13 @@ type MessageListProps = {
 
 export function MessageList({ items, selfId }: MessageListProps) {
 	return (
-		<div className="flex flex-col gap-4">
+		<div className="flex flex-col gap-5">
 			{items.map((item) => {
 				const own = item.from.id === selfId
+				const lastTs = item.messages[item.messages.length - 1].ts
 
 				return (
 					<MessageGroup key={item.key}>
-						{item.showTime && (
-							<Marker variant="separator">
-								<MarkerContent>
-									<time dateTime={new Date(item.startedAt).toISOString()}>
-										{formatDivider(item.startedAt)}
-									</time>
-								</MarkerContent>
-							</Marker>
-						)}
 						<Message align={own ? 'end' : 'start'}>
 							{!own && (
 								<Tooltip>
@@ -46,7 +39,7 @@ export function MessageList({ items, selfId }: MessageListProps) {
 											<MessageAvatar
 												aria-label={item.from.name}
 												tabIndex={0}
-												className="-translate-y-1.5 rounded-md bg-transparent"
+												className="rounded-md bg-transparent"
 											>
 												<UserAvatar
 													id={item.from.id}
@@ -63,26 +56,39 @@ export function MessageList({ items, selfId }: MessageListProps) {
 							)}
 							<MessageContent>
 								<BubbleGroup className="w-full">
-									{item.messages.map((message) =>
-										message.kind === 'file' ? (
+									{item.messages.map((message, index) => {
+										const tail = index === item.messages.length - 1
+
+										return message.kind === 'file' ? (
 											<FileBubble
 												key={message.id}
 												file={message.file}
 												own={own}
+												tail={tail}
 											/>
 										) : (
-											<Bubble
+											<TextMessage
 												key={message.id}
-												align={own ? 'end' : 'start'}
-												variant={own ? 'default' : 'muted'}
-											>
-												<BubbleContent className="whitespace-pre-wrap px-2 py-1">
-													{message.text}
-												</BubbleContent>
-											</Bubble>
-										),
-									)}
+												message={message}
+												own={own}
+												tail={tail}
+											/>
+										)
+									})}
 								</BubbleGroup>
+								<MessageFooter className="gap-1.5 px-1 text-xs font-normal tabular-nums">
+									{!own && (
+										<>
+											<span className="font-sans font-medium">
+												{item.from.name}
+											</span>
+											<span aria-hidden="true">·</span>
+										</>
+									)}
+									<time dateTime={new Date(lastTs).toISOString()}>
+										{formatDivider(lastTs)}
+									</time>
+								</MessageFooter>
 							</MessageContent>
 						</Message>
 					</MessageGroup>
