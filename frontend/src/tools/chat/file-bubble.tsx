@@ -1,11 +1,5 @@
 import { cn } from 'cn'
-import {
-	CircleCheck,
-	Download,
-	File as FileIcon,
-	Loader2,
-	RotateCw,
-} from 'lucide-react'
+import { CircleCheck, Download, Loader2, RotateCw } from 'lucide-react'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
@@ -13,6 +7,11 @@ import { formatBytes } from '@/lib/bytes'
 import type { ChatFile } from '@/lib/chat'
 import { startChatDownload } from '@/lib/chat-download'
 import { type DownloadTask, useChatFileStore } from '@/lib/chat-file-store'
+import { FileTag } from './file-badge'
+import { fileExtensionTag, fileKind } from './file-kind'
+
+const fileActionClass =
+	'h-7 w-7 rounded-full border border-current/20 bg-transparent text-current hover:bg-current/10 hover:text-current'
 
 type FileBubbleProps = {
 	file: ChatFile
@@ -20,7 +19,7 @@ type FileBubbleProps = {
 	tail: boolean
 }
 
-// FileBubble 是文件消息的气泡：图标、文件名、大小和按环境分支的下载操作。
+// FileBubble 是文件消息的气泡：类型签、文件名、大小和按环境分支的下载操作。
 export function FileBubble({ file, own, tail }: FileBubbleProps) {
 	const download = useChatFileStore((state) => state.downloads[file.url])
 	const inWails = typeof hasWails !== 'undefined' && hasWails
@@ -28,6 +27,8 @@ export function FileBubble({ file, own, tail }: FileBubbleProps) {
 		download && download.total > 0
 			? Math.min(100, Math.round((download.received / download.total) * 100))
 			: null
+	const kind = fileKind(file.name, file.mime)
+	const tag = fileExtensionTag(file.name)
 
 	return (
 		<Bubble
@@ -41,19 +42,19 @@ export function FileBubble({ file, own, tail }: FileBubbleProps) {
 					tail && (own ? 'rounded-br-sm' : 'rounded-bl-sm'),
 				)}
 			>
-				<div className="flex min-w-0 items-center gap-2">
-					<FileIcon className="size-4 shrink-0" />
+				<div className="flex min-w-0 items-center gap-3">
+					<FileTag kind={kind} label={tag} />
 					<div className="min-w-0 flex-1">
-						<div className="truncate text-sm font-medium" title={file.name}>
+						<div className="truncate text-sm font-semibold" title={file.name}>
 							{file.name}
 						</div>
 						<div
 							className={cn(
-								'text-xs',
-								own ? 'opacity-80' : 'text-muted-foreground',
+								'font-mono text-xs tabular-nums',
+								own ? 'opacity-75' : 'text-muted-foreground',
 							)}
 						>
-							{formatBytes(file.size)}
+							{tag} · {formatBytes(file.size)}
 						</div>
 					</div>
 					{inWails ? (
@@ -62,10 +63,13 @@ export function FileBubble({ file, own, tail }: FileBubbleProps) {
 						<a
 							href={file.url}
 							download={file.name}
-							className={buttonVariants({ variant: 'outline', size: 'xs' })}
+							aria-label={`下载：${file.name}`}
+							className={cn(
+								buttonVariants({ variant: 'ghost', size: 'icon-sm' }),
+								fileActionClass,
+							)}
 						>
-							<Download />
-							下载
+							<Download aria-hidden="true" />
 						</a>
 					)}
 				</div>
@@ -114,12 +118,13 @@ function WailsDownloadAction({
 		return (
 			<Button
 				type="button"
-				variant="outline"
-				size="xs"
+				variant="ghost"
+				size="icon-sm"
+				className={fileActionClass}
+				aria-label={`下载：${file.name}`}
 				onClick={() => void startChatDownload(file)}
 			>
-				<Download />
-				下载
+				<Download aria-hidden="true" />
 			</Button>
 		)
 	}
@@ -151,6 +156,7 @@ function WailsDownloadAction({
 					type="button"
 					variant="outline"
 					size="xs"
+					aria-label={`重试下载：${file.name}`}
 					onClick={() => void startChatDownload(file)}
 				>
 					<RotateCw />

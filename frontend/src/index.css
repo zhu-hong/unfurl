@@ -423,6 +423,16 @@ html[data-sidebar-resizing="true"] [data-slot="sidebar-container"] {
 	);
 }
 
+.chat-file-tag {
+	clip-path: polygon(
+		0 0,
+		calc(100% - var(--spacing) * 3) 0,
+		100% calc(var(--spacing) * 3),
+		100% 100%,
+		0 100%
+	);
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.chat-signal-flowline {
 		animation: none;

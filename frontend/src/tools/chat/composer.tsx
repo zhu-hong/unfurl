@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { Textarea } from '@/components/ui/textarea'
+import { formatBytes } from '@/lib/bytes'
 import { CHAT_TEXT_LIMIT, type ChatError, type ChatState } from '@/lib/chat'
 import { type UploadTask, useChatFileStore } from '@/lib/chat-file-store'
 import { restartChat, sendChatMessage } from '@/lib/chat-session'
@@ -19,6 +20,8 @@ import {
 	retryChatUpload,
 	uploadChatFile,
 } from '@/lib/chat-upload'
+import { FileTag } from './file-badge'
+import { fileExtensionTag, fileKind } from './file-kind'
 import { countChars } from './messages'
 
 // 离上限还有一段距离时不打扰，接近了才显示计数。
@@ -250,21 +253,26 @@ function UploadRow({ task }: { task: UploadTask }) {
 		task.state === 'uploading' ||
 		task.state === 'finishing' ||
 		task.state === 'failed'
+	const kind = fileKind(task.name, task.mime)
+	const tag = fileExtensionTag(task.name)
 
 	return (
-		<div className="flex flex-col gap-1 rounded-lg border border-border px-2 py-1.5 text-xs">
+		<div className="flex flex-col gap-1 rounded-xl border border-border bg-background/60 px-2 py-1.5 text-xs">
 			<div className="flex min-w-0 items-center gap-2">
-				<span className="min-w-0 flex-1 truncate" title={task.name}>
-					{task.name}
-				</span>
-				<span
-					className={cn(
-						'shrink-0',
-						failed ? 'text-destructive' : 'text-muted-foreground',
-					)}
-				>
-					{label}
-				</span>
+				<FileTag kind={kind} label={tag} className="size-8 rounded-md" />
+				<div className="min-w-0 flex-1">
+					<div className="truncate font-medium" title={task.name}>
+						{task.name}
+					</div>
+					<div
+						className={cn(
+							'truncate text-muted-foreground',
+							failed && 'text-destructive',
+						)}
+					>
+						{formatBytes(task.size)} · {label}
+					</div>
+				</div>
 				<Button
 					type="button"
 					variant="ghost"
